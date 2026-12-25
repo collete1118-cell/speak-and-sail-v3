@@ -1,0 +1,135 @@
+import { z } from "zod";
+
+import type { AppMode, SentenceSource } from "./game/engine";
+import type { Level, Role, Sentence } from "./game/types";
+
+export type DeckTheme = "arcade" | "shark" | "gas" | "escape";
+export type DeckAudience = "adult" | "teen" | "kids";
+
+export interface SheetDeckConfig {
+  deckKey: string;
+  title: string;
+  company: string;
+  appMode: AppMode;
+  audience: DeckAudience;
+  uiTheme: DeckTheme;
+  lockTheme: boolean;
+  bgmOn: boolean;
+  goalCount: number;
+  levelMode: "all" | Level;
+  category: string;
+  webtoonUrl: string;
+}
+
+export interface SheetSentence extends Sentence {
+  level?: Level;
+  question?: string;
+  easyAlt?: string;
+  source?: SentenceSource;
+}
+
+export type DeckLoadResult =
+  | { ok: true; deck: SheetDeckConfig; sentences: SheetSentence[] }
+  | { ok: false; error: string };
+
+const ROLES = ["S", "AUX", "V", "O", "IO", "DO", "C", "OC", "M", "CONJ", "Q"] as const;
+const SOURCES = ["doc", "quiz_miss", "level_core", "instatoon", "game_miss"] as const;
+
+const chunkSchema = z.object({
+  text: z.string().min(1).max(60),
+  role: z.enum(ROLES),
+});
+
+const deckResponseSchema = z.object({
+  ok: z.boolean(),
+  error: z.string().optional(),
+  deck: z
+    .object({
+      deckKey: z.string(),
+      title: z.string(),
+      company: z.string().optional().default(""),
+      appMode: z.enum(["student", "public"]).optional().default("public"),
+      audience: z.enum(["adult", "teen", "kids"]).optional().default("adult"),
+      uiTheme: z.enum(["arcade", "shark", "gas", "escape"]).optional().default("arcade"),
+      lockTheme: z.boolean().optional().default(true),
+      bgmOn: z.boolean().optional().default(true),
+      goalCount: z.number().int().min(3).max(10).optional().default(5),
+      levelMode: z.enum(["all", "beginner", "intermediate", "advanced"]).optional().default("all"),
+      category: z.string().optional().default("doc"),
+      webtoonUrl: z.string().optional().default(""),
+    })
+    .optional(),
+  sentences: z
+    .array(
+      z.object({
+        id: z.string(),
+        level: z.enum(["beginner", "intermediate", "advanced"]).optional(),
+        question: z.string().optional(),
+        easyAlt: z.string().optional(),
+        ko: z.string().default(""),
+        end: z.string().default("."),
+        chunks: z.array(chunkSchema).min(3).max(8),
+        source: z.enum(SOURCES).optional(),
+      }),
+    )
+    .optional()
+    .default([]),
+});
+
+export async function loadDeckFromSheets(rawDeckKey: string): Promise<DeckLoadResult> {
+  const deckKey = rawDeckKey.trim();
+  if (!deckKey) return { ok: false, error: "잘못된 링크 주소예요." };
+
+  const baseUrl = process.env["SHEETS_WEBAPP_URL"];
+  const secret = process.env["SHEETS_API_SECRET"] ?? "";
+  if (!baseUrl) {
+    return {
+      ok: false,
+      error: "구글 시트 연동 주소(SHEETS_WEBAPP_URL)가 아직 서버에 설정되지 않았어요.",
+    };
+  }
+
+  const url = new URL(baseUrl);
+  url.searchParams.set("d", deckKey);
+  if (secret) url.searchParams.set("secret", secret);
+
+  const res = await fetch(url.toString(), {
+    method: "GET",
+    redirect: "follow",
+    headers: { Accept: "application/json" },
+  });
+
+  if (!res.ok) {
+    return { ok: false, error: `시트 응답 오류 (${res.status})` };
+  }
+
+  const rawJson = await res.json();
+  const parsed = deckResponseSchema.safeParse(rawJson);
+  if (!parsed.success || !parsed.data.ok || !parsed.data.deck) {
+    const code = parsed.success ? parsed.data.error : "INVALID_PAYLOAD";
+    if (code === "DECK_NOT_FOUND") {
+      return { ok: false, error: "비활성화되었거나 존재하지 않는 학습 링크예요." };
+    }
+    if (code === "UNAUTHORIZED") {
+      return { ok: false, error: "시트 보안 키(SHEETS_API_SECRET)가 일치하지 않아요." };
+    }
+    return { ok: false, error: "학습 데이터를 불러오지 못했어요." };
+  }
+
+  const sentences: SheetSentence[] = parsed.data.sentences.map((s) => ({
+    id: s.id,
+    ko: s.ko,
+    end: s.end || ".",
+    chunks: s.chunks.map((c) => ({ text: c.text, role: c.role as Role })),
+    level: s.level,
+    question: s.question,
+    easyAlt: s.easyAlt,
+    source: s.source,
+  }));
+
+  return {
+    ok: true,
+    deck: parsed.data.deck,
+    sentences,
+  };
+}
