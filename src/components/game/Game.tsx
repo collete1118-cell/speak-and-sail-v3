@@ -98,7 +98,7 @@ export const THEME_GROUPS: { id: AudienceGroup; label: string; emoji: string }[]
 ];
 
 export const THEME_META: Record<GameTheme, ThemeOption> = {
-  // 초등 4종
+  // 초등 5종
   shark: {
     id: "shark",
     audience: "kids",
@@ -397,7 +397,7 @@ export function CarrieAvatar({
   );
 }
 
-/** 나머지 7개 테마용 기본 하단 공격 연출 */
+/** 나머지 테마용 하단 공격 연출 */
 function AttackVisual({
   theme,
   danger,
@@ -410,39 +410,15 @@ function AttackVisual({
   if (theme === "sail") {
     return (
       <div className="relative h-full w-full overflow-visible">
-        <svg viewBox="0 0 400 26" preserveAspectRatio="none" className="animate-wave-slide block h-6 w-full shrink-0" aria-hidden="true">
-          <path d="M0,12 Q25,2 50,12 T100,12 T150,12 T200,12 T250,12 T300,12 T350,12 T400,12 L400,26 L0,26 Z" fill="rgba(255,255,255,0.65)" />
-          <path d="M0,16 Q25,6 50,16 T100,16 T150,16 T200,16 T250,16 T300,16 T350,16 T400,16 L400,26 L0,26 Z" fill={danger || hit ? "rgba(2,132,199,0.85)" : "rgba(14,165,233,0.75)"} />
-        </svg>
-        <div
-          className="h-full w-full"
-          style={{
-            background: danger || hit
-              ? "linear-gradient(180deg, rgba(2,132,199,0.82) 0%, rgba(3,105,161,0.92) 100%)"
-              : "linear-gradient(180deg, rgba(14,165,233,0.62) 0%, rgba(2,132,199,0.84) 100%)",
-          }}
-        />
-      </div>
-    );
-  }
-  if (theme === "sail") {
-    return (
-      <div className="relative h-full w-full overflow-visible">
-        {/* 바다 위 둥실둥실 소품 & 파도 덮침 물보라 */}
         <img
           src="/prop-barrel.png"
           alt=""
-          className="animate-wave-slide pointer-events-none absolute -top-5 left-5 h-7 w-7 object-contain opacity-90"
+          className="animate-wave-slide pointer-events-none absolute -top-4 left-3 h-6 w-6 object-contain opacity-85"
         />
         <img
           src="/prop-buoy.png"
           alt=""
-          className="animate-wave-slide pointer-events-none absolute -top-6 left-1/2 h-8 w-8 -translate-x-1/2 object-contain opacity-95"
-        />
-        <img
-          src="/prop-crate.png"
-          alt=""
-          className="animate-wave-slide pointer-events-none absolute -top-5 right-5 h-7 w-7 object-contain opacity-90"
+          className="animate-wave-slide pointer-events-none absolute -top-5 right-3 h-6 w-6 object-contain opacity-90"
         />
         {hit ? (
           <img
@@ -451,22 +427,22 @@ function AttackVisual({
             className="pointer-events-none absolute -top-14 left-1/2 h-16 w-auto -translate-x-1/2 object-contain drop-shadow-sm"
           />
         ) : null}
-
-        <svg viewBox="0 0 400 26" preserveAspectRatio="none" className="animate-wave-slide block h-6 w-full shrink-0" aria-hidden="true">
-          <path d="M0,12 Q25,2 50,12 T100,12 T150,12 T200,12 T250,12 T300,12 T350,12 T400,12 L400,26 L0,26 Z" fill="rgba(255,255,255,0.68)" />
-          <path d="M0,16 Q25,6 50,16 T100,16 T150,16 T200,16 T250,16 T300,16 T350,16 T400,16 L400,26 L0,26 Z" fill={danger || hit ? "rgba(2,132,199,0.86)" : "rgba(14,165,233,0.74)"} />
+        <svg viewBox="0 0 400 22" preserveAspectRatio="none" className="animate-wave-slide block h-5 w-full shrink-0" aria-hidden="true">
+          <path d="M0,11 Q25,2 50,11 T100,11 T150,11 T200,11 T250,11 T300,11 T350,11 T400,11 L400,22 L0,22 Z" fill={danger || hit ? "rgba(255,255,255,0.85)" : "rgba(255,255,255,0.62)"} />
+          <path d="M0,15 Q25,8 50,15 T100,15 T150,15 T200,15 T250,15 T300,15 T350,15 T400,15 L400,22 L0,22 Z" fill={danger || hit ? "rgba(2,132,199,0.38)" : "rgba(14,165,233,0.22)"} />
         </svg>
         <div
           className="h-full w-full"
           style={{
             background: danger || hit
-              ? "linear-gradient(180deg, rgba(2,132,199,0.84) 0%, rgba(3,105,161,0.94) 100%)"
-              : "linear-gradient(180deg, rgba(14,165,233,0.62) 0%, rgba(2,132,199,0.85) 100%)",
+              ? "linear-gradient(180deg, rgba(2,132,199,0.34) 0%, rgba(3,105,161,0.46) 100%)"
+              : "linear-gradient(180deg, rgba(14,165,233,0.18) 0%, rgba(2,132,199,0.30) 100%)",
           }}
         />
       </div>
     );
   }
+
   if (theme === "cat") {
     return (
       <div className="relative h-full w-full overflow-visible">
@@ -672,7 +648,7 @@ function getPlankSrc(text: string, index: number): string {
   return "/plank-long.png";
 }
 
-/** 토끼 항해(sail) 전용: 단계별 다리 건설 + 행동별 토끼 11종 트랙 */
+/** 토끼 항해(sail) 전용: 하늘 1-2-3 강화 HUD + 섬까지 이어지는 사선 다리 트랙 */
 function SailBridgeTrack({
   stage,
   phase,
@@ -682,6 +658,8 @@ function SailBridgeTrack({
   voice,
   slotFilledCount,
   combo,
+  clearedItems,
+  onReplay,
 }: {
   stage: Stage;
   phase: Phase;
@@ -691,17 +669,19 @@ function SailBridgeTrack({
   voice: boolean;
   slotFilledCount: number;
   combo: number;
+  clearedItems: ClearedItem[];
+  onReplay: (text: string, idx: number) => void;
 }) {
   const clearing = phase === "clearing";
   const landing = phase === "landing";
   const settling = phase === "settling";
+  const isFinalClearing = clearing && stage === "hint" && cleared + 1 >= goal;
 
   const isStartRaft =
     cleared === 0 && stage === "place" && slotFilledCount === 0 && phase === "playing" && stageMood < 2;
 
-  // 상황별 토끼 11종 자동 매핑
   const rabbitSrc =
-    phase === "clear" || cleared >= goal
+    phase === "clear" || cleared >= goal || isFinalClearing
       ? "/rabbit-star.png"
       : landing
         ? "/rabbit-oops.png"
@@ -723,125 +703,224 @@ function SailBridgeTrack({
                         ? "/rabbit-back.png"
                         : "/rabbit-idle.png";
 
+  const stageSteps: { id: Stage; label: string }[] = [
+    { id: "place", label: "기초" },
+    { id: "speak", label: "보강" },
+    { id: "hint", label: "완공" },
+  ];
   const currentIdx = Math.min(cleared, goal - 1);
+  const segCount = Math.max(1, goal);
+  const segWidthPct = Math.min(20, Math.max(12, 76 / segCount + 4));
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-1 z-[25] flex flex-col items-center px-1">
-      {/* 행동 안내 배지 (탭 / 마이크 아이콘) */}
-      {phase === "playing" ? (
-        <div className="mb-1 inline-flex items-center gap-1 rounded-full border border-amber-300 bg-white/92 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-950 shadow-xs">
-          <img
-            src={voice ? "/icon-mic.png" : "/icon-tap-hand.png"}
-            alt=""
-            className="size-4 object-contain"
-          />
-          <span>
-            {voice
-              ? stage === "speak"
-                ? "말해서 튼튼한 다리 깔기!"
-                : "힌트 보고 랜턴 다리 완성!"
-              : "판자를 탭해서 다리 기초 놓기!"}
+    <div className="pointer-events-none absolute inset-0 z-[25]">
+      {/* 하늘 상단 HUD: 다리 진행도 + 1 기초 → 2 보강 → 3 완공 + 안내 배지 */}
+      <div className="absolute inset-x-2 top-1.5 flex flex-col items-center gap-1">
+        <div className="flex flex-wrap items-center justify-center gap-1.5 rounded-full border border-white/75 bg-sky-950/50 px-2.5 py-0.5 text-[10px] font-extrabold text-white shadow-sm backdrop-blur-xs">
+          <span className="inline-flex items-center gap-1 text-amber-300">
+            <img src="/prop-star.png" alt="" className="size-3.5 object-contain" />
+            다리 {Math.min(cleared + 1, goal)}/{goal}
           </span>
+          <span className="h-3 w-px bg-white/35" />
+          <div className="flex items-center gap-1">
+            {stageSteps.map((s, idx) => {
+              const isActive = stage === s.id && cleared < goal;
+              const isDone = STAGES.indexOf(stage) > idx || cleared >= goal;
+              return (
+                <span key={s.id} className="inline-flex items-center gap-0.5">
+                  <span
+                    className={cn(
+                      "rounded-full px-1.5 py-0.5 leading-none transition-colors",
+                      isActive
+                        ? "bg-amber-400 text-amber-950"
+                        : isDone
+                          ? "bg-emerald-400/90 text-emerald-950"
+                          : "bg-white/20 text-white/75",
+                    )}
+                  >
+                    {isDone ? "✓" : idx + 1} {s.label}
+                  </span>
+                  {idx < 2 ? <span className="text-[9px] text-white/60">›</span> : null}
+                </span>
+              );
+            })}
+          </div>
         </div>
-      ) : null}
 
-      {/* 출발 램프 + 5칸 다리 + 섬 도착 부두·랜턴 */}
-      <div className="relative flex w-full items-end justify-between gap-0.5">
-        <div className="relative flex shrink-0 items-end">
+        {phase === "playing" ? (
+          <div className="inline-flex items-center gap-1 rounded-full border border-amber-300/90 bg-white/90 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-950 shadow-xs">
+            <img
+              src={voice ? "/icon-mic.png" : "/icon-tap-hand.png"}
+              alt=""
+              className="size-3.5 object-contain"
+            />
+            <span>
+              {voice
+                ? stage === "speak"
+                  ? "말해서 튼튼한 데크로 보강해요!"
+                  : "힌트 보고 랜턴 다리를 완공해요!"
+                : "바다 위 판자를 탭해서 다리 기초를 놓아요!"}
+            </span>
+          </div>
+        ) : null}
+      </div>
+
+      {/* 하단: 출발 램프 → 사선으로 이어지는 다리 N칸 → 섬 부두 */}
+      <div className="absolute inset-x-0 bottom-0 h-28">
+        {/* 출발 램프 (왼쪽 아래) */}
+        <div className="absolute bottom-1 left-0 z-10 w-[16%] max-w-[66px]">
           <img
             src="/prop-anchor-post.png"
             alt=""
-            className="absolute -top-3 left-0 h-5 w-5 object-contain"
+            className="absolute -top-3 left-1 h-5 w-5 object-contain"
           />
           <img
             src="/bridge-start-ramp.png"
             alt="출발 램프"
-            className="h-9 w-8 shrink-0 object-contain drop-shadow-xs"
+            className="w-full object-contain drop-shadow-sm"
           />
         </div>
 
-        <div
-          className="grid flex-1 items-end gap-0.5"
-          style={{ gridTemplateColumns: `repeat(${goal}, minmax(0, 1fr))` }}
-        >
-          {Array.from({ length: goal }, (_, i) => {
-            const isBuilt = i < cleared;
-            const isCurrent = i === currentIdx && cleared < goal;
+        {/* 다리 구간들 (미완성 칸은 반투명 설계도로 연결, 풀 때마다 기초→보강→완공 강화) */}
+        {Array.from({ length: goal }, (_, i) => {
+          const isBuilt = i < cleared;
+          const isCurrent = i === currentIdx && cleared < goal;
+          const earned = clearedItems[i];
 
-            let bridgeImg: string | null = null;
-            if (isBuilt) {
+          const leftPct = segCount === 1 ? 38 : 10 + (i / segCount) * 62;
+          const bottomPx = segCount === 1 ? 8 : 3 + Math.round((i / (segCount - 1)) * 18);
+
+          let bridgeImg = "/bridge-foundation-place.png";
+          if (isBuilt) {
+            bridgeImg = "/bridge-complete-hint.png";
+          } else if (isCurrent) {
+            if (landing) {
+              bridgeImg = "/bridge-damaged-gap.png";
+            } else if (stage === "place") {
+              bridgeImg = clearing ? "/bridge-deck-speak.png" : "/bridge-foundation-place.png";
+            } else if (stage === "speak") {
+              bridgeImg = clearing ? "/bridge-complete-hint.png" : "/bridge-deck-speak.png";
+            } else {
               bridgeImg = "/bridge-complete-hint.png";
-            } else if (isCurrent) {
-              if (landing) bridgeImg = "/bridge-damaged-gap.png";
-              else if (stage === "place") bridgeImg = "/bridge-foundation-place.png";
-              else if (stage === "speak") bridgeImg = "/bridge-deck-speak.png";
-              else bridgeImg = "/bridge-complete-hint.png";
             }
+          }
 
-            return (
-              <div key={i} className="relative flex h-11 flex-col items-center justify-end">
-                {isCurrent ? (
-                  <>
-                    {landing ? (
-                      <img
-                        src="/water-splash.png"
-                        alt=""
-                        className="absolute -top-4 z-0 h-10 w-auto object-contain opacity-90"
-                      />
-                    ) : null}
+          return (
+            <div
+              key={i}
+              style={{
+                left: `${leftPct}%`,
+                bottom: `${bottomPx}px`,
+                width: `${segWidthPct}%`,
+                zIndex: isCurrent ? 20 : segCount - i + 2,
+              }}
+              className="absolute flex flex-col items-center justify-end"
+            >
+              {/* 현재 건설 중인 다리 위 토끼 + 1/3·2/3·3/3 배지 */}
+              {isCurrent ? (
+                <>
+                  {landing ? (
                     <img
-                      src={rabbitSrc}
-                      alt="항해 토끼"
-                      className={cn(
-                        "absolute z-10 w-auto object-contain drop-shadow-md transition-all duration-300",
-                        isStartRaft ? "-top-12 h-20" : "-top-11 h-16",
-                        clearing && "-translate-y-1.5 scale-110",
-                        landing && "-rotate-6",
-                      )}
+                      src="/water-splash.png"
+                      alt=""
+                      className="absolute -top-3 z-0 h-11 w-auto object-contain opacity-95"
                     />
-                  </>
-                ) : null}
-
-                {bridgeImg ? (
+                  ) : null}
+                  {clearing && stage === "hint" ? (
+                    <img
+                      src="/prop-star.png"
+                      alt=""
+                      className="absolute -top-1 right-0 z-30 h-5 w-5 animate-bounce object-contain drop-shadow-xs"
+                    />
+                  ) : null}
                   <img
-                    src={bridgeImg}
-                    alt={`다리 ${i + 1}`}
+                    src={rabbitSrc}
+                    alt="항해 토끼"
                     className={cn(
-                      "h-10 w-full object-contain drop-shadow-xs transition-all duration-300",
-                      isCurrent && landing && "animate-shake",
+                      "pointer-events-none absolute z-30 w-auto object-contain drop-shadow-md transition-all duration-300",
+                      isStartRaft ? "-top-10 h-16" : "-top-9 h-14",
+                      clearing && "-translate-y-1.5 scale-110",
+                      landing && "-rotate-6",
                     )}
                   />
-                ) : (
-                  <div className="mb-1.5 h-3 w-full rounded-full border border-dashed border-white/60 bg-sky-200/35" />
-                )}
-              </div>
-            );
-          })}
-        </div>
+                  <span
+                    className={cn(
+                      "pointer-events-none absolute -bottom-1 z-30 rounded-full border px-1.5 py-0 text-[9px] leading-tight font-black shadow-xs",
+                      stage === "place"
+                        ? "border-amber-600 bg-amber-100 text-amber-950"
+                        : stage === "speak"
+                          ? "border-sky-600 bg-sky-100 text-sky-950"
+                          : "border-emerald-600 bg-emerald-100 text-emerald-950",
+                    )}
+                  >
+                    {stage === "place" ? "1/3" : stage === "speak" ? "2/3" : "3/3"}
+                  </span>
+                </>
+              ) : null}
 
-        <div className="relative flex shrink-0 items-end justify-end">
+              {/* 완성된 다리: 클릭 시 해당 문장 다시 듣기 */}
+              {isBuilt && earned ? (
+                <button
+                  type="button"
+                  title={`완성 다리 #${i + 1}: ${earned.text}`}
+                  onClick={() => onReplay(earned.text, i)}
+                  className="pointer-events-auto relative w-full transition-transform hover:scale-105 active:scale-95"
+                >
+                  <img
+                    src={bridgeImg}
+                    alt={`완성 다리 ${i + 1}`}
+                    className="w-full object-contain drop-shadow-sm"
+                  />
+                  <img
+                    src="/prop-star.png"
+                    alt=""
+                    className="absolute -top-2 right-0 h-4 w-4 object-contain drop-shadow-xs"
+                  />
+                </button>
+              ) : (
+                <img
+                  src={bridgeImg}
+                  alt={isCurrent ? `건설 중인 다리 ${i + 1}` : `다리 예정 ${i + 1}`}
+                  className={cn(
+                    "w-full object-contain transition-all duration-300",
+                    !isBuilt && !isCurrent
+                      ? "opacity-30 grayscale contrast-75"
+                      : "drop-shadow-sm",
+                    isCurrent && landing && "animate-shake",
+                    isCurrent && clearing && "brightness-110",
+                  )}
+                />
+              )}
+            </div>
+          );
+        })}
+
+        {/* 오른쪽 섬 도착 부두 (부두 끝이 왼쪽 다리를 향하도록 좌우 반전) */}
+        <div className="absolute right-0 bottom-[18px] z-10 w-[20%] max-w-[84px]">
           {cleared >= goal ? (
             <img
               src="/rabbit-star.png"
               alt="섬 도착 토끼"
-              className="absolute -top-12 right-1 z-20 h-16 w-auto animate-bounce object-contain drop-shadow-md"
+              className="absolute -top-11 right-1 z-30 h-14 w-auto animate-bounce object-contain drop-shadow-md"
             />
           ) : null}
           <img
             src="/bridge-post-lantern.png"
             alt=""
-            className="absolute -top-6 right-0 z-10 h-8 w-auto object-contain drop-shadow-xs"
+            className="absolute -top-6 right-1 z-20 h-8 w-auto object-contain drop-shadow-xs"
           />
           <img
             src="/bridge-end-pier.png"
             alt="섬 도착 부두"
-            className="h-11 w-10 object-contain drop-shadow-sm"
+            className="w-full -scale-x-100 object-contain drop-shadow-sm"
           />
         </div>
       </div>
     </div>
   );
-}export function Game({
+}
+
+export function Game({
   sentences,
   level,
   appMode = "student",
@@ -1108,10 +1187,16 @@ function SailBridgeTrack({
                         ? "1단계! 스캔라인이 닿기 전에 방화벽 코드를 조립해요"
                         : theme === "boss"
                           ? "1단계! 보스 공격 전에 콤보 문장을 완성해요"
-                          : "1단계! 의미 덩어리를 순서대로 연결해 보세요"
+                          : theme === "sail"
+                            ? "1단계! 바다 위 판자를 탭해 다리 기초를 놓아요"
+                            : "1단계! 의미 덩어리를 순서대로 연결해 보세요"
           : st === "speak"
-            ? "2단계! 이제 자신 있게 소리 내어 말해 보세요"
-            : "마지막 3단계! 힌트만 보고 한 호흡에 말해 봐요",
+            ? theme === "sail"
+              ? "2단계! 소리 내어 말해 다리를 튼튼하게 보강해요"
+              : "2단계! 이제 자신 있게 소리 내어 말해 보세요"
+            : theme === "sail"
+              ? "마지막 3단계! 힌트만 보고 랜턴 다리를 완공해요!"
+              : "마지막 3단계! 힌트만 보고 한 호흡에 말해 봐요",
       );
       setPhaseNow("playing");
     },
@@ -1287,7 +1372,9 @@ function SailBridgeTrack({
               ? `☕ ${newCleared}번째 주문 서빙 완료!`
               : theme === "escape"
                 ? `🔑 ${newCleared}번째 자물쇠 해제!`
-                : `${themeMeta.rewardEmoji} ${newCleared}번째 보상 획득!`,
+                : theme === "sail"
+                  ? `⭐ ${newCleared}/${live.current.goal}번째 다리 완공!`
+                  : `${themeMeta.rewardEmoji} ${newCleared}번째 보상 획득!`,
     );
     later(() => setBonusToast(null), 1300);
 
@@ -1339,8 +1426,16 @@ function SailBridgeTrack({
                 ? "딩동! 손님이 라떼 한 모금에 미소 지었어요!"
                 : theme === "escape"
                   ? "철컥! 황금 열쇠로 자물쇠가 열렸어요!"
-                  : `${themeMeta.rewardEmoji} 완벽해요! 옆 보상함에 문장이 저장됐어요!`
-        : "나이스! 원어민 발음도 귀로 한 번 익혀요",
+                  : theme === "sail"
+                    ? finalPass
+                      ? "와아! 모든 다리를 완공하고 등대 섬에 도착했어요!"
+                      : "좋아요! 다리가 한 칸 완성되어 섬에 가까워졌어요!"
+                    : `${themeMeta.rewardEmoji} 완벽해요! 옆 보상함에 문장이 저장됐어요!`
+        : theme === "sail"
+          ? st === "place"
+            ? "기초 완료! 이제 말해서 튼튼한 데크로 보강해요!"
+            : "보강 완료! 마지막으로 힌트만 보고 완공해요!"
+          : "나이스! 원어민 발음도 귀로 한 번 익혀요",
     );
     if (isUpgradedTheme(theme)) playThemeSfx(theme, "clear");
     else playTone("correct", live.current.combo);
@@ -1956,8 +2051,12 @@ function SailBridgeTrack({
             {/* 단어 블록 (테마별 오브젝트 스타일링) */}
             <div
               ref={tilesWrapRef}
+              style={theme === "sail" ? { top: "32%" } : undefined}
               className={cn(
-                "relative z-10 flex w-full flex-wrap items-start justify-center gap-x-2 gap-y-3 px-2.5 pt-3.5",
+                "z-10 flex w-full flex-wrap items-start justify-center px-2.5",
+                theme === "sail"
+                  ? "absolute inset-x-0 gap-x-2 gap-y-2 pt-0"
+                  : "relative gap-x-2 gap-y-3 pt-3.5",
                 phase === "paused" && "invisible",
               )}
             >
@@ -2056,7 +2155,7 @@ function SailBridgeTrack({
                                           : theme === "rocket"
                                             ? "border-2 border-amber-300/60 bg-slate-900/95 text-amber-100"
                                             : theme === "sail"
-                                              ? "border-0 bg-transparent px-4 py-2.5 text-amber-950 drop-shadow-xs active:translate-y-0.5"
+                                              ? "min-h-9 border-0 bg-transparent px-3.5 py-1 text-[13px] text-amber-950 drop-shadow-sm active:translate-y-0.5"
                                               : "block-3d bg-white text-slate-900 shadow-sm hover:brightness-[0.98] active:translate-y-0.5",
                           isLit && "block-3d border-primary bg-primary text-primary-foreground opacity-100",
                           shakeTile === tile.id && "animate-shake bg-destructive text-destructive-foreground",
@@ -2080,9 +2179,24 @@ function SailBridgeTrack({
                         ) : null}
 
                         {showKeyBadge ? (
-                          <span className="absolute -top-2 -left-1.5 hidden size-4.5 items-center justify-center rounded-full border border-slate-300 bg-white text-[10px] font-bold text-slate-600 shadow-xs sm:inline-flex">
+                          <span
+                            className={cn(
+                              "absolute hidden items-center justify-center rounded-full border font-bold shadow-xs sm:inline-flex",
+                              theme === "sail"
+                                ? "-top-1 -left-1 size-4 border-amber-400/80 bg-amber-50/90 text-[9px] text-amber-900"
+                                : "-top-2 -left-1.5 size-4.5 border-slate-300 bg-white text-[10px] text-slate-600",
+                            )}
+                          >
                             {n + 1}
                           </span>
+                        ) : null}
+
+                        {/* 토끼 항해: 바다 수면 위 물결 그림자 */}
+                        {theme === "sail" && !hidden && !isLit ? (
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-x-1 -bottom-1 h-2 rounded-full bg-white/55 blur-[1px]"
+                          />
                         ) : null}
 
                         <span className={cn(hidden && "invisible")}>{tile.text}</span>
@@ -2105,7 +2219,7 @@ function SailBridgeTrack({
               })}
             </div>
 
-            {/* 토끼 항해(sail) 테마: 다리 건설 + 토끼 트랙 */}
+            {/* 토끼 항해(sail) 테마: 하늘 1-2-3 HUD + 사선 다리 건설 + 토끼 트랙 */}
             {theme === "sail" ? (
               <SailBridgeTrack
                 stage={stage}
@@ -2116,8 +2230,14 @@ function SailBridgeTrack({
                 voice={voice}
                 slotFilledCount={slotFilledCount}
                 combo={combo}
+                clearedItems={clearedList}
+                onReplay={(text, idx) => {
+                  replayAudio(text, 0.94);
+                  setCoachMsg(`다리 #${idx + 1}: ${text}`);
+                }}
               />
             ) : null}
+
             {/* 하단 공격 레이어 */}
             <div
               ref={attackElRef}
@@ -2136,7 +2256,7 @@ function SailBridgeTrack({
             </div>
           </div>
 
-          {/* 오른쪽 진행 타워: 티라노 추격전은 캠프 탈출 거리 트랙 */}
+          {/* 오른쪽 진행 타워: 티라노 추격전은 캠프 탈출 거리 트랙, 토끼 항해는 등대 섬 확보를 위해 숨김 */}
           {theme === "dino" ? (
             <DinoChaseRail
               cleared={cleared}
@@ -2150,7 +2270,7 @@ function SailBridgeTrack({
                 setCoachMsg(`탈출 #${idx + 1}: ${text}`);
               }}
             />
-          ) : (
+          ) : theme === "sail" ? null : (
             <aside
               aria-label={`${themeMeta.rewardName} ${cleared}/${activeGoal}`}
               className={cn(
@@ -2194,15 +2314,7 @@ function SailBridgeTrack({
                             : "border-dashed border-slate-300/80 bg-white/40 text-[10px] text-slate-400",
                       )}
                     >
-                      {earned ? (
-                        theme === "sail" ? (
-                          <img src="/prop-star.png" alt="별 획득" className="size-6 object-contain" />
-                        ) : (
-                          themeMeta.rewardEmoji
-                        )
-                      ) : (
-                        idx + 1
-                      )}
+                      {earned ? themeMeta.rewardEmoji : idx + 1}
                     </button>
                   );
                 })}
@@ -2364,7 +2476,7 @@ function SailBridgeTrack({
         ) : null}
       </div>
 
-      {/* 게임 중 12종 테마 선택 팝업 */}
+      {/* 게임 중 테마 선택 팝업 */}
       {themeModalOpen && onThemeChange && !lockTheme ? (
         <div
           role="dialog"
@@ -2377,7 +2489,7 @@ function SailBridgeTrack({
             className="w-full max-w-sm rounded-2xl bg-card p-4 shadow-xl ring-1 ring-border"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-extrabold text-foreground">테마 선택 (총 12종)</h2>
+              <h2 className="text-sm font-extrabold text-foreground">테마 선택 (총 {THEME_LIST.length}종)</h2>
               <button
                 type="button"
                 aria-label="닫기"
