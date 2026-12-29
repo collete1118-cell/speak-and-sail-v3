@@ -425,6 +425,48 @@ function AttackVisual({
       </div>
     );
   }
+  if (theme === "sail") {
+    return (
+      <div className="relative h-full w-full overflow-visible">
+        {/* 바다 위 둥실둥실 소품 & 파도 덮침 물보라 */}
+        <img
+          src="/prop-barrel.png"
+          alt=""
+          className="animate-wave-slide pointer-events-none absolute -top-5 left-5 h-7 w-7 object-contain opacity-90"
+        />
+        <img
+          src="/prop-buoy.png"
+          alt=""
+          className="animate-wave-slide pointer-events-none absolute -top-6 left-1/2 h-8 w-8 -translate-x-1/2 object-contain opacity-95"
+        />
+        <img
+          src="/prop-crate.png"
+          alt=""
+          className="animate-wave-slide pointer-events-none absolute -top-5 right-5 h-7 w-7 object-contain opacity-90"
+        />
+        {hit ? (
+          <img
+            src="/water-splash.png"
+            alt=""
+            className="pointer-events-none absolute -top-14 left-1/2 h-16 w-auto -translate-x-1/2 object-contain drop-shadow-sm"
+          />
+        ) : null}
+
+        <svg viewBox="0 0 400 26" preserveAspectRatio="none" className="animate-wave-slide block h-6 w-full shrink-0" aria-hidden="true">
+          <path d="M0,12 Q25,2 50,12 T100,12 T150,12 T200,12 T250,12 T300,12 T350,12 T400,12 L400,26 L0,26 Z" fill="rgba(255,255,255,0.68)" />
+          <path d="M0,16 Q25,6 50,16 T100,16 T150,16 T200,16 T250,16 T300,16 T350,16 T400,16 L400,26 L0,26 Z" fill={danger || hit ? "rgba(2,132,199,0.86)" : "rgba(14,165,233,0.74)"} />
+        </svg>
+        <div
+          className="h-full w-full"
+          style={{
+            background: danger || hit
+              ? "linear-gradient(180deg, rgba(2,132,199,0.84) 0%, rgba(3,105,161,0.94) 100%)"
+              : "linear-gradient(180deg, rgba(14,165,233,0.62) 0%, rgba(2,132,199,0.85) 100%)",
+          }}
+        />
+      </div>
+    );
+  }
   if (theme === "cat") {
     return (
       <div className="relative h-full w-full overflow-visible">
@@ -622,7 +664,15 @@ function getStageBgStyle(theme: GameTheme) {
   }
 }
 
-/** 토끼 항해(sail) 전용: 단계별 다리 건설 + 행동별 토끼 캐릭터 트랙 */
+/** 단어 길이에 맞춰 판자 이미지 자동 선택 */
+function getPlankSrc(text: string, index: number): string {
+  const len = text.trim().length;
+  if (len <= 5) return "/plank-short.png";
+  if (len <= 11) return index % 2 === 0 ? "/plank-medium.png" : "/plank-medium-2.png";
+  return "/plank-long.png";
+}
+
+/** 토끼 항해(sail) 전용: 단계별 다리 건설 + 행동별 토끼 11종 트랙 */
 function SailBridgeTrack({
   stage,
   phase,
@@ -630,6 +680,8 @@ function SailBridgeTrack({
   goal,
   stageMood,
   voice,
+  slotFilledCount,
+  combo,
 }: {
   stage: Stage;
   phase: Phase;
@@ -637,42 +689,51 @@ function SailBridgeTrack({
   goal: number;
   stageMood: StageMood;
   voice: boolean;
+  slotFilledCount: number;
+  combo: number;
 }) {
   const clearing = phase === "clearing";
   const landing = phase === "landing";
   const settling = phase === "settling";
 
-  // 행동에 따른 토끼 이미지 자동 선택
+  const isStartRaft =
+    cleared === 0 && stage === "place" && slotFilledCount === 0 && phase === "playing" && stageMood < 2;
+
+  // 상황별 토끼 11종 자동 매핑
   const rabbitSrc =
     phase === "clear" || cleared >= goal
       ? "/rabbit-star.png"
       : landing
         ? "/rabbit-oops.png"
-        : clearing
+        : clearing && stage === "hint"
           ? "/rabbit-cheer.png"
-          : settling
-            ? "/rabbit-walk.png"
-            : voice && phase === "playing"
-              ? "/rabbit-speak.png"
-              : stageMood >= 2
-                ? "/rabbit-think.png"
-                : "/rabbit-idle.png";
+          : clearing
+            ? "/rabbit-correct.png"
+            : settling
+              ? "/rabbit-walk.png"
+              : voice && phase === "playing"
+                ? "/rabbit-speak.png"
+                : stageMood >= 2
+                  ? "/rabbit-think.png"
+                  : combo >= 2 && phase === "playing"
+                    ? "/rabbit-proud.png"
+                    : isStartRaft
+                      ? "/rabbit-raft.png"
+                      : stage === "place" && slotFilledCount === 0 && phase === "playing"
+                        ? "/rabbit-back.png"
+                        : "/rabbit-idle.png";
 
-  // 현재 진행 중인 다리 위치 (0 ~ goal-1)
   const currentIdx = Math.min(cleared, goal - 1);
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-1 z-[25] flex flex-col items-center px-1.5">
-      {/* 행동 안내 미니 배지 (탭 / 말하기 아이콘) */}
+    <div className="pointer-events-none absolute inset-x-0 bottom-1 z-[25] flex flex-col items-center px-1">
+      {/* 행동 안내 배지 (탭 / 마이크 아이콘) */}
       {phase === "playing" ? (
-        <div className="mb-1 inline-flex items-center gap-1 rounded-full border border-amber-300 bg-white/90 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-950 shadow-xs">
+        <div className="mb-1 inline-flex items-center gap-1 rounded-full border border-amber-300 bg-white/92 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-950 shadow-xs">
           <img
             src={voice ? "/icon-mic.png" : "/icon-tap-hand.png"}
             alt=""
             className="size-4 object-contain"
-            onError={(e) => {
-              e.currentTarget.style.display = "none";
-            }}
           />
           <span>
             {voice
@@ -684,20 +745,25 @@ function SailBridgeTrack({
         </div>
       ) : null}
 
-      {/* 출발 램프 + 5칸 다리 + 섬 도착 부두 */}
+      {/* 출발 램프 + 5칸 다리 + 섬 도착 부두·랜턴 */}
       <div className="relative flex w-full items-end justify-between gap-0.5">
-        {/* 출발 램프 */}
-        <img
-          src="/bridge-start-ramp.png"
-          alt="출발 램프"
-          className="h-9 w-9 shrink-0 object-contain drop-shadow-xs"
-          onError={(e) => {
-            e.currentTarget.style.display = "none";
-          }}
-        />
+        <div className="relative flex shrink-0 items-end">
+          <img
+            src="/prop-anchor-post.png"
+            alt=""
+            className="absolute -top-3 left-0 h-5 w-5 object-contain"
+          />
+          <img
+            src="/bridge-start-ramp.png"
+            alt="출발 램프"
+            className="h-9 w-8 shrink-0 object-contain drop-shadow-xs"
+          />
+        </div>
 
-        {/* 문장 수(기본 5칸)만큼 다리 구간 생성 */}
-        <div className="grid flex-1 items-end gap-0.5" style={{ gridTemplateColumns: `repeat(${goal}, minmax(0, 1fr))` }}>
+        <div
+          className="grid flex-1 items-end gap-0.5"
+          style={{ gridTemplateColumns: `repeat(${goal}, minmax(0, 1fr))` }}
+        >
           {Array.from({ length: goal }, (_, i) => {
             const isBuilt = i < cleared;
             const isCurrent = i === currentIdx && cleared < goal;
@@ -714,20 +780,26 @@ function SailBridgeTrack({
 
             return (
               <div key={i} className="relative flex h-11 flex-col items-center justify-end">
-                {/* 현재 진행 중인 다리 위에 토끼 배치 */}
                 {isCurrent ? (
-                  <img
-                    src={rabbitSrc}
-                    alt="항해 토끼"
-                    className={cn(
-                      "absolute -top-11 z-10 h-16 w-auto object-contain drop-shadow-md transition-all duration-300",
-                      clearing && "-translate-y-1.5 scale-110",
-                      landing && "-rotate-6",
-                    )}
-                    onError={(e) => {
-                      e.currentTarget.style.display = "none";
-                    }}
-                  />
+                  <>
+                    {landing ? (
+                      <img
+                        src="/water-splash.png"
+                        alt=""
+                        className="absolute -top-4 z-0 h-10 w-auto object-contain opacity-90"
+                      />
+                    ) : null}
+                    <img
+                      src={rabbitSrc}
+                      alt="항해 토끼"
+                      className={cn(
+                        "absolute z-10 w-auto object-contain drop-shadow-md transition-all duration-300",
+                        isStartRaft ? "-top-12 h-20" : "-top-11 h-16",
+                        clearing && "-translate-y-1.5 scale-110",
+                        landing && "-rotate-6",
+                      )}
+                    />
+                  </>
                 ) : null}
 
                 {bridgeImg ? (
@@ -747,29 +819,29 @@ function SailBridgeTrack({
           })}
         </div>
 
-        {/* 오른쪽 섬 도착 부두 (5문장 완료 시 토끼가 이곳에 도착) */}
-        <div className="relative flex shrink-0 flex-col items-center justify-end">
+        <div className="relative flex shrink-0 items-end justify-end">
           {cleared >= goal ? (
             <img
               src="/rabbit-star.png"
               alt="섬 도착 토끼"
-              className="absolute -top-12 z-10 h-16 w-auto animate-bounce object-contain drop-shadow-md"
+              className="absolute -top-12 right-1 z-20 h-16 w-auto animate-bounce object-contain drop-shadow-md"
             />
           ) : null}
           <img
+            src="/bridge-post-lantern.png"
+            alt=""
+            className="absolute -top-6 right-0 z-10 h-8 w-auto object-contain drop-shadow-xs"
+          />
+          <img
             src="/bridge-end-pier.png"
             alt="섬 도착 부두"
-            className="h-11 w-11 object-contain drop-shadow-sm"
-            onError={(e) => {
-              e.currentTarget.style.display = "none";
-            }}
+            className="h-11 w-10 object-contain drop-shadow-sm"
           />
         </div>
       </div>
     </div>
   );
-}
-export function Game({
+}export function Game({
   sentences,
   level,
   appMode = "student",
@@ -1937,7 +2009,7 @@ export function Game({
                         style={
                           theme === "sail" && !hidden && !isLit
                             ? {
-                                backgroundImage: "url('/plank.webp')",
+                                backgroundImage: `url('${getPlankSrc(tile.text, n)}')`,
                                 backgroundSize: "100% 100%",
                                 backgroundRepeat: "no-repeat",
                               }
@@ -2042,6 +2114,8 @@ export function Game({
                 goal={activeGoal}
                 stageMood={stageMood}
                 voice={voice}
+                slotFilledCount={slotFilledCount}
+                combo={combo}
               />
             ) : null}
             {/* 하단 공격 레이어 */}
@@ -2120,7 +2194,15 @@ export function Game({
                             : "border-dashed border-slate-300/80 bg-white/40 text-[10px] text-slate-400",
                       )}
                     >
-                      {earned ? themeMeta.rewardEmoji : idx + 1}
+                      {earned ? (
+                        theme === "sail" ? (
+                          <img src="/prop-star.png" alt="별 획득" className="size-6 object-contain" />
+                        ) : (
+                          themeMeta.rewardEmoji
+                        )
+                      ) : (
+                        idx + 1
+                      )}
                     </button>
                   );
                 })}
@@ -2368,7 +2450,7 @@ export function Game({
               : undefined
           }
         >
-          <div className="w-full max-w-sm rounded-2xl bg-card p-5 shadow-lg ring-1 ring-border">
+          <div className="w-full max-w-sm rounded-2xl bg-card/88 p-5 shadow-lg ring-1 ring-border backdrop-blur-xs">
             <div className="flex flex-col items-center">
               {theme === "sail" ? (
                 <img
