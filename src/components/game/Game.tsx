@@ -260,7 +260,15 @@ type UpgradeSentence = GameSentence & {
   lessonDate?: string;
 };
 
-type Phase = "playing" | "paused" | "settling" | "clearing" | "landing" | "clear" | "over";
+type Phase =
+  | "playing"
+  | "paused"
+  | "settling"
+  | "clearing"
+  | "landing"
+  | "arriving"
+  | "clear"
+  | "over";
 
 interface ClearedItem {
   text: string;
@@ -413,12 +421,12 @@ function AttackVisual({
         <img
           src="/prop-barrel.png"
           alt=""
-          className="animate-wave-slide pointer-events-none absolute -top-4 left-3 h-6 w-6 object-contain opacity-85"
+          className="animate-wave-slide pointer-events-none absolute -top-4 left-3 h-6 w-6 object-contain opacity-80"
         />
         <img
           src="/prop-buoy.png"
           alt=""
-          className="animate-wave-slide pointer-events-none absolute -top-5 right-3 h-6 w-6 object-contain opacity-90"
+          className="animate-wave-slide pointer-events-none absolute -top-5 right-3 h-6 w-6 object-contain opacity-85"
         />
         {hit ? (
           <img
@@ -427,16 +435,16 @@ function AttackVisual({
             className="pointer-events-none absolute -top-14 left-1/2 h-16 w-auto -translate-x-1/2 object-contain drop-shadow-sm"
           />
         ) : null}
-        <svg viewBox="0 0 400 22" preserveAspectRatio="none" className="animate-wave-slide block h-5 w-full shrink-0" aria-hidden="true">
-          <path d="M0,11 Q25,2 50,11 T100,11 T150,11 T200,11 T250,11 T300,11 T350,11 T400,11 L400,22 L0,22 Z" fill={danger || hit ? "rgba(255,255,255,0.85)" : "rgba(255,255,255,0.62)"} />
-          <path d="M0,15 Q25,8 50,15 T100,15 T150,15 T200,15 T250,15 T300,15 T350,15 T400,15 L400,22 L0,22 Z" fill={danger || hit ? "rgba(2,132,199,0.38)" : "rgba(14,165,233,0.22)"} />
+        <svg viewBox="0 0 400 20" preserveAspectRatio="none" className="animate-wave-slide block h-4 w-full shrink-0" aria-hidden="true">
+          <path d="M0,10 Q25,2 50,10 T100,10 T150,10 T200,10 T250,10 T300,10 T350,10 T400,10 L400,20 L0,20 Z" fill={danger || hit ? "rgba(255,255,255,0.82)" : "rgba(255,255,255,0.52)"} />
+          <path d="M0,14 Q25,8 50,14 T100,14 T150,14 T200,14 T250,14 T300,14 T350,14 T400,14 L400,20 L0,20 Z" fill={danger || hit ? "rgba(2,132,199,0.28)" : "rgba(14,165,233,0.14)"} />
         </svg>
         <div
           className="h-full w-full"
           style={{
             background: danger || hit
-              ? "linear-gradient(180deg, rgba(2,132,199,0.34) 0%, rgba(3,105,161,0.46) 100%)"
-              : "linear-gradient(180deg, rgba(14,165,233,0.18) 0%, rgba(2,132,199,0.30) 100%)",
+              ? "linear-gradient(180deg, rgba(2,132,199,0.24) 0%, rgba(3,105,161,0.34) 100%)"
+              : "linear-gradient(180deg, rgba(14,165,233,0.10) 0%, rgba(2,132,199,0.20) 100%)",
           }}
         />
       </div>
@@ -648,7 +656,7 @@ function getPlankSrc(text: string, index: number): string {
   return "/plank-long.png";
 }
 
-/** 토끼 항해(sail) 전용: 하늘 1-2-3 강화 HUD + 섬까지 이어지는 사선 다리 트랙 */
+/** 토끼 항해(sail) 전용: 왼쪽 선착장 → 직선 사선 다리(N칸) → 모래사장 부두 + 완공 달리기/착지 환호 */
 function SailBridgeTrack({
   stage,
   phase,
@@ -657,8 +665,10 @@ function SailBridgeTrack({
   stageMood,
   voice,
   slotFilledCount,
+  slotTotal,
   combo,
   clearedItems,
+  sailArrived,
   onReplay,
 }: {
   stage: Stage;
@@ -668,64 +678,86 @@ function SailBridgeTrack({
   stageMood: StageMood;
   voice: boolean;
   slotFilledCount: number;
+  slotTotal: number;
   combo: number;
   clearedItems: ClearedItem[];
+  sailArrived: boolean;
   onReplay: (text: string, idx: number) => void;
 }) {
   const clearing = phase === "clearing";
   const landing = phase === "landing";
   const settling = phase === "settling";
+  const arriving = phase === "arriving";
   const isFinalClearing = clearing && stage === "hint" && cleared + 1 >= goal;
 
   const isStartRaft =
     cleared === 0 && stage === "place" && slotFilledCount === 0 && phase === "playing" && stageMood < 2;
 
   const rabbitSrc =
-    phase === "clear" || cleared >= goal || isFinalClearing
+    phase === "clear" || (arriving && sailArrived) || isFinalClearing
       ? "/rabbit-star.png"
-      : landing
-        ? "/rabbit-oops.png"
-        : clearing && stage === "hint"
-          ? "/rabbit-cheer.png"
-          : clearing
-            ? "/rabbit-correct.png"
-            : settling
-              ? "/rabbit-walk.png"
-              : voice && phase === "playing"
-                ? "/rabbit-speak.png"
-                : stageMood >= 2
-                  ? "/rabbit-think.png"
-                  : combo >= 2 && phase === "playing"
-                    ? "/rabbit-proud.png"
-                    : isStartRaft
-                      ? "/rabbit-raft.png"
-                      : stage === "place" && slotFilledCount === 0 && phase === "playing"
-                        ? "/rabbit-back.png"
-                        : "/rabbit-idle.png";
+      : arriving
+        ? "/rabbit-walk.png"
+        : landing
+          ? "/rabbit-oops.png"
+          : clearing && stage === "hint"
+            ? "/rabbit-cheer.png"
+            : clearing
+              ? "/rabbit-correct.png"
+              : settling
+                ? "/rabbit-walk.png"
+                : voice && phase === "playing"
+                  ? "/rabbit-speak.png"
+                  : stageMood >= 2
+                    ? "/rabbit-think.png"
+                    : combo >= 2 && phase === "playing"
+                      ? "/rabbit-proud.png"
+                      : isStartRaft
+                        ? "/rabbit-raft.png"
+                        : stage === "place" && slotFilledCount === 0 && phase === "playing"
+                          ? "/rabbit-back.png"
+                          : "/rabbit-idle.png";
 
   const stageSteps: { id: Stage; label: string }[] = [
     { id: "place", label: "기초" },
     { id: "speak", label: "보강" },
     { id: "hint", label: "완공" },
   ];
-  const currentIdx = Math.min(cleared, goal - 1);
+
   const segCount = Math.max(1, goal);
-  const segWidthPct = Math.min(20, Math.max(12, 76 / segCount + 4));
+  const currentIdx = Math.min(cleared, segCount - 1);
+
+  // 왼쪽 선착장(14%, 3%) → 오른쪽 모래사장 부두 앞(69%, 29%) 일직선 사선 배치
+  const startLeft = 14;
+  const endLeft = 69;
+  const startBottom = 3;
+  const endBottom = 29;
+  const segWidthPct = Math.min(24, Math.max(15, 92 / segCount + 2.2));
+
+  const getSegPos = (i: number) => {
+    const t = segCount === 1 ? 0.5 : i / (segCount - 1);
+    return {
+      leftPct: startLeft + t * (endLeft - startLeft),
+      bottomPct: startBottom + t * (endBottom - startBottom),
+    };
+  };
+
+  const activePos = getSegPos(currentIdx);
 
   return (
     <div className="pointer-events-none absolute inset-0 z-[25]">
       {/* 하늘 상단 HUD: 다리 진행도 + 1 기초 → 2 보강 → 3 완공 + 안내 배지 */}
-      <div className="absolute inset-x-2 top-1.5 flex flex-col items-center gap-1">
+      <div className="absolute inset-x-2 top-1.5 z-40 flex flex-col items-center gap-1">
         <div className="flex flex-wrap items-center justify-center gap-1.5 rounded-full border border-white/75 bg-sky-950/50 px-2.5 py-0.5 text-[10px] font-extrabold text-white shadow-sm backdrop-blur-xs">
           <span className="inline-flex items-center gap-1 text-amber-300">
             <img src="/prop-star.png" alt="" className="size-3.5 object-contain" />
-            다리 {Math.min(cleared + 1, goal)}/{goal}
+            다리 {arriving || cleared >= goal ? `${goal}/${goal} 완공!` : `${Math.min(cleared + 1, goal)}/${goal}`}
           </span>
           <span className="h-3 w-px bg-white/35" />
           <div className="flex items-center gap-1">
             {stageSteps.map((s, idx) => {
-              const isActive = stage === s.id && cleared < goal;
-              const isDone = STAGES.indexOf(stage) > idx || cleared >= goal;
+              const isActive = !arriving && stage === s.id && cleared < goal;
+              const isDone = arriving || STAGES.indexOf(stage) > idx || cleared >= goal;
               return (
                 <span key={s.id} className="inline-flex items-center gap-0.5">
                   <span
@@ -765,157 +797,214 @@ function SailBridgeTrack({
         ) : null}
       </div>
 
-      {/* 하단: 출발 램프 → 사선으로 이어지는 다리 N칸 → 섬 부두 */}
-      <div className="absolute inset-x-0 bottom-0 h-28">
-        {/* 출발 램프 (왼쪽 아래) */}
-        <div className="absolute bottom-1 left-0 z-10 w-[16%] max-w-[66px]">
-          <img
-            src="/prop-anchor-post.png"
-            alt=""
-            className="absolute -top-3 left-1 h-5 w-5 object-contain"
-          />
-          <img
-            src="/bridge-start-ramp.png"
-            alt="출발 램프"
-            className="w-full object-contain drop-shadow-sm"
-          />
-        </div>
+      {/* 왼쪽 출발 선착장 (좌우 반전 + 회전으로 다리 사선 각도에 맞춤) */}
+      <div
+        className="absolute z-[12] w-[20%] max-w-[90px]"
+        style={{ left: "-2%", bottom: "-2%" }}
+      >
+        <img
+          src="/prop-anchor-post.png"
+          alt=""
+          className="absolute -top-3 left-2 z-10 h-5 w-5 object-contain"
+        />
+        <img
+          src="/bridge-start-ramp.png"
+          alt="출발 램프"
+          className="w-full object-contain drop-shadow-sm"
+          style={{ transform: "scaleX(-1) rotate(-12deg)" }}
+        />
+      </div>
 
-        {/* 다리 구간들 (미완성 칸은 반투명 설계도로 연결, 풀 때마다 기초→보강→완공 강화) */}
-        {Array.from({ length: goal }, (_, i) => {
-          const isBuilt = i < cleared;
-          const isCurrent = i === currentIdx && cleared < goal;
-          const earned = clearedItems[i];
+      {/* 오른쪽 섬 도착 부두 (배경 모래사장 높이에 직접 붙임, 좌우 반전해 모래 계단이 섬 쪽을 향함) */}
+      <div
+        className="absolute z-[2] w-[24%] max-w-[104px]"
+        style={{ right: "-2%", bottom: "31%" }}
+      >
+        <img
+          src="/bridge-post-lantern.png"
+          alt=""
+          className="absolute -top-6 right-2 z-10 h-8 w-auto object-contain drop-shadow-xs"
+        />
+        <img
+          src="/bridge-end-pier.png"
+          alt="섬 도착 부두"
+          className="w-full object-contain drop-shadow-sm"
+          style={{ transform: "scaleX(-1) rotate(-8deg)" }}
+        />
+      </div>
 
-          const leftPct = segCount === 1 ? 38 : 10 + (i / segCount) * 62;
-          const bottomPx = segCount === 1 ? 8 : 3 + Math.round((i / (segCount - 1)) * 18);
+      {/* 직선 사선으로 섬까지 이어지는 다리 N칸 */}
+      {Array.from({ length: segCount }, (_, i) => {
+        const isBuilt = i < cleared || arriving;
+        const isCurrent = !arriving && i === currentIdx && cleared < goal;
+        const earned = clearedItems[i];
+        const { leftPct, bottomPct } = getSegPos(i);
 
-          let bridgeImg = "/bridge-foundation-place.png";
-          if (isBuilt) {
+        let bridgeImg = "/bridge-foundation-place.png";
+        if (isBuilt) {
+          bridgeImg = "/bridge-complete-hint.png";
+        } else if (isCurrent) {
+          if (landing) {
+            bridgeImg = "/bridge-damaged-gap.png";
+          } else if (stage === "place") {
+            bridgeImg = clearing ? "/bridge-deck-speak.png" : "/bridge-foundation-place.png";
+          } else if (stage === "speak") {
+            bridgeImg = clearing ? "/bridge-complete-hint.png" : "/bridge-deck-speak.png";
+          } else {
             bridgeImg = "/bridge-complete-hint.png";
-          } else if (isCurrent) {
-            if (landing) {
-              bridgeImg = "/bridge-damaged-gap.png";
-            } else if (stage === "place") {
-              bridgeImg = clearing ? "/bridge-deck-speak.png" : "/bridge-foundation-place.png";
-            } else if (stage === "speak") {
-              bridgeImg = clearing ? "/bridge-complete-hint.png" : "/bridge-deck-speak.png";
-            } else {
-              bridgeImg = "/bridge-complete-hint.png";
-            }
           }
+        }
 
-          return (
-            <div
-              key={i}
-              style={{
-                left: `${leftPct}%`,
-                bottom: `${bottomPx}px`,
-                width: `${segWidthPct}%`,
-                zIndex: isCurrent ? 20 : segCount - i + 2,
-              }}
-              className="absolute flex flex-col items-center justify-end"
-            >
-              {/* 현재 건설 중인 다리 위 토끼 + 1/3·2/3·3/3 배지 */}
-              {isCurrent ? (
-                <>
-                  {landing ? (
-                    <img
-                      src="/water-splash.png"
-                      alt=""
-                      className="absolute -top-3 z-0 h-11 w-auto object-contain opacity-95"
-                    />
-                  ) : null}
-                  {clearing && stage === "hint" ? (
-                    <img
-                      src="/prop-star.png"
-                      alt=""
-                      className="absolute -top-1 right-0 z-30 h-5 w-5 animate-bounce object-contain drop-shadow-xs"
-                    />
-                  ) : null}
-                  <img
-                    src={rabbitSrc}
-                    alt="항해 토끼"
-                    className={cn(
-                      "pointer-events-none absolute z-30 w-auto object-contain drop-shadow-md transition-all duration-300",
-                      isStartRaft ? "-top-10 h-16" : "-top-9 h-14",
-                      clearing && "-translate-y-1.5 scale-110",
-                      landing && "-rotate-6",
-                    )}
-                  />
-                  <span
-                    className={cn(
-                      "pointer-events-none absolute -bottom-1 z-30 rounded-full border px-1.5 py-0 text-[9px] leading-tight font-black shadow-xs",
-                      stage === "place"
-                        ? "border-amber-600 bg-amber-100 text-amber-950"
-                        : stage === "speak"
-                          ? "border-sky-600 bg-sky-100 text-sky-950"
-                          : "border-emerald-600 bg-emerald-100 text-emerald-950",
-                    )}
-                  >
-                    {stage === "place" ? "1/3" : stage === "speak" ? "2/3" : "3/3"}
-                  </span>
-                </>
-              ) : null}
+        const segKey = isBuilt
+          ? `built-${i}`
+          : isCurrent
+            ? `cur-${i}-${stage}-${slotFilledCount}-${landing}-${clearing}`
+            : `plan-${i}`;
 
-              {/* 완성된 다리: 클릭 시 해당 문장 다시 듣기 */}
-              {isBuilt && earned ? (
-                <button
-                  type="button"
-                  title={`완성 다리 #${i + 1}: ${earned.text}`}
-                  onClick={() => onReplay(earned.text, i)}
-                  className="pointer-events-auto relative w-full transition-transform hover:scale-105 active:scale-95"
-                >
-                  <img
-                    src={bridgeImg}
-                    alt={`완성 다리 ${i + 1}`}
-                    className="w-full object-contain drop-shadow-sm"
-                  />
-                  <img
-                    src="/prop-star.png"
-                    alt=""
-                    className="absolute -top-2 right-0 h-4 w-4 object-contain drop-shadow-xs"
-                  />
-                </button>
-              ) : (
+        return (
+          <div
+            key={segKey}
+            style={{
+              left: `${leftPct}%`,
+              bottom: `${bottomPct}%`,
+              width: `${segWidthPct}%`,
+              transform: "translateX(-50%)",
+              zIndex: 3 + (segCount - i),
+            }}
+            className={cn(
+              "absolute flex flex-col items-center justify-end",
+              (isBuilt || isCurrent) && !landing && "sail-plank-drop",
+            )}
+          >
+            {isBuilt && earned ? (
+              <button
+                type="button"
+                title={`완성 다리 #${i + 1}: ${earned.text}`}
+                onClick={() => onReplay(earned.text, i)}
+                className="pointer-events-auto relative w-full transition-transform hover:scale-105 active:scale-95"
+              >
                 <img
                   src={bridgeImg}
-                  alt={isCurrent ? `건설 중인 다리 ${i + 1}` : `다리 예정 ${i + 1}`}
-                  className={cn(
-                    "w-full object-contain transition-all duration-300",
-                    !isBuilt && !isCurrent
-                      ? "opacity-30 grayscale contrast-75"
-                      : "drop-shadow-sm",
-                    isCurrent && landing && "animate-shake",
-                    isCurrent && clearing && "brightness-110",
-                  )}
+                  alt={`완성 다리 ${i + 1}`}
+                  className="w-full object-contain drop-shadow-sm"
+                  style={{ transform: "rotate(11deg)" }}
                 />
-              )}
-            </div>
-          );
-        })}
+                <img
+                  src="/prop-star.png"
+                  alt=""
+                  className="absolute -top-2 right-1 h-4 w-4 object-contain drop-shadow-xs"
+                />
+              </button>
+            ) : (
+              <img
+                src={bridgeImg}
+                alt={isCurrent ? `건설 중인 다리 ${i + 1}` : `다리 예정 ${i + 1}`}
+                className={cn(
+                  "w-full object-contain transition-all duration-300",
+                  !isBuilt && !isCurrent
+                    ? "opacity-28 grayscale contrast-75"
+                    : "drop-shadow-sm",
+                  isCurrent && landing && "animate-shake",
+                  isCurrent && (clearing || slotFilledCount > 0) && "brightness-105",
+                )}
+                style={{ transform: "rotate(11deg)" }}
+              />
+            )}
 
-        {/* 오른쪽 섬 도착 부두 (부두 끝이 왼쪽 다리를 향하도록 좌우 반전) */}
-        <div className="absolute right-0 bottom-[18px] z-10 w-[20%] max-w-[84px]">
-          {cleared >= goal ? (
+            {/* 현재 건설 중인 다리 칸의 단계 배지 (판자 채우는 중 진행도 표시) */}
+            {isCurrent ? (
+              <span
+                className={cn(
+                  "pointer-events-none absolute -bottom-1 z-30 rounded-full border px-1.5 py-0 text-[9px] leading-tight font-black whitespace-nowrap shadow-xs",
+                  stage === "place"
+                    ? "border-amber-600 bg-amber-100 text-amber-950"
+                    : stage === "speak"
+                      ? "border-sky-600 bg-sky-100 text-sky-950"
+                      : "border-emerald-600 bg-emerald-100 text-emerald-950",
+                )}
+              >
+                {stage === "place" ? `1/3 (${slotFilledCount}/${slotTotal})` : stage === "speak" ? "2/3" : "3/3"}
+              </span>
+            ) : null}
+          </div>
+        );
+      })}
+
+      {/* 토끼 캐릭터 레이어 (다리 위에서 항상 맨 앞 표시, 엔딩 시 왼쪽→섬 달리기 & 착지 환호) */}
+      {arriving ? (
+        <div
+          className={cn(
+            "pointer-events-none absolute z-30 flex flex-col items-center",
+            sailArrived ? "sail-rabbit-hop" : "sail-rabbit-run",
+          )}
+          style={
+            sailArrived
+              ? {
+                  left: "86%",
+                  bottom: "42%",
+                  transform: "translateX(-50%)",
+                }
+              : undefined
+          }
+        >
+          {sailArrived ? (
+            <>
+              <div className="sail-pop-cheer mb-1 whitespace-nowrap rounded-full border-2 border-amber-400 bg-white/95 px-2.5 py-0.5 text-[11px] font-black text-amber-950 shadow-md">
+                우와! 섬 도착! 🎉
+              </div>
+              <img
+                src="/prop-star.png"
+                alt=""
+                className="absolute -top-1 -left-4 h-5 w-5 animate-ping object-contain"
+              />
+              <img
+                src="/prop-star.png"
+                alt=""
+                className="absolute top-1 -right-4 h-5 w-5 animate-bounce object-contain"
+              />
+            </>
+          ) : null}
+          <img
+            src={sailArrived ? "/rabbit-star.png" : "/rabbit-walk.png"}
+            alt="등대 섬 도착 토끼"
+            className="h-16 w-auto object-contain drop-shadow-md"
+          />
+        </div>
+      ) : (
+        <div
+          className="pointer-events-none absolute z-30 flex flex-col items-center transition-all duration-500 ease-out"
+          style={{
+            left: `${activePos.leftPct}%`,
+            bottom: `${activePos.bottomPct + 5}%`,
+            transform: "translateX(-50%)",
+          }}
+        >
+          {landing ? (
             <img
-              src="/rabbit-star.png"
-              alt="섬 도착 토끼"
-              className="absolute -top-11 right-1 z-30 h-14 w-auto animate-bounce object-contain drop-shadow-md"
+              src="/water-splash.png"
+              alt=""
+              className="absolute -bottom-2 z-0 h-11 w-auto object-contain opacity-95"
+            />
+          ) : null}
+          {clearing && stage === "hint" ? (
+            <img
+              src="/prop-star.png"
+              alt=""
+              className="absolute -top-4 right-0 z-30 h-5 w-5 animate-bounce object-contain drop-shadow-xs"
             />
           ) : null}
           <img
-            src="/bridge-post-lantern.png"
-            alt=""
-            className="absolute -top-6 right-1 z-20 h-8 w-auto object-contain drop-shadow-xs"
-          />
-          <img
-            src="/bridge-end-pier.png"
-            alt="섬 도착 부두"
-            className="w-full -scale-x-100 object-contain drop-shadow-sm"
+            src={rabbitSrc}
+            alt="항해 토끼"
+            className={cn(
+              "relative z-10 w-auto object-contain drop-shadow-md transition-transform duration-300",
+              isStartRaft ? "h-16" : "h-14",
+              clearing && "-translate-y-2 scale-110",
+              landing && "-rotate-6",
+            )}
           />
         </div>
-      </div>
+      )}
     </div>
   );
 }
@@ -997,6 +1086,7 @@ export function Game({
   const [bgmOn, setBgmOn] = useState(initialBgmOn);
   const [ttsPlaying, setTtsPlaying] = useState(false);
   const [streakDays, setStreakDays] = useState(0);
+  const [sailArrived, setSailArrived] = useState(false);
 
   // Speaking state
   const [tapRound, setTapRound] = useState(false);
@@ -1156,6 +1246,7 @@ export function Game({
       lastFreezeDisplayRef.current = Math.ceil(freezeRemainingRef.current);
       setFreezeLeft(freezeRemainingRef.current);
       resetAttackVisual();
+      setSailArrived(false);
 
       live.current.round = r;
       live.current.stage = st;
@@ -1232,6 +1323,7 @@ export function Game({
     heartsLostRef.current = 0;
     freezeBonusRef.current = 0;
     freezeRemainingRef.current = 0;
+    setSailArrived(false);
     setActiveGoal(effectiveGoal);
     setIsRetryMode(false);
     setHearts(MAX_FAILS);
@@ -1270,6 +1362,7 @@ export function Game({
     freezeBonusRef.current = 0;
     freezeRemainingRef.current = 0;
 
+    setSailArrived(false);
     setActiveGoal(retryPool.length);
     setIsRetryMode(true);
     setHearts(MAX_FAILS);
@@ -1380,6 +1473,25 @@ export function Game({
 
     if (newCleared >= live.current.goal) {
       playTone("clear");
+      if (theme === "sail") {
+        resetAttackVisual();
+        setSailArrived(false);
+        setPhaseNow("arriving");
+        setBonusToast("다리 완성! 등대 섬으로 달려가요! 🎉");
+        setCoachMsg("우와! 모든 다리가 섬에 딱 이어졌어요! 토끼가 달려가요!");
+        later(() => {
+          if (!alive.current) return;
+          setSailArrived(true);
+          setBonusToast(null);
+          setCoachMsg("톡 착지! 우와아~! 드디어 등대 섬에 도착했어요!");
+        }, 1450);
+        later(() => {
+          if (!alive.current) return;
+          setStreakDays(recordDailyStreak());
+          setPhaseNow("clear");
+        }, 3350);
+        return;
+      }
       setStreakDays(recordDailyStreak());
       setPhaseNow("clear");
       return;
@@ -1428,7 +1540,7 @@ export function Game({
                   ? "철컥! 황금 열쇠로 자물쇠가 열렸어요!"
                   : theme === "sail"
                     ? finalPass
-                      ? "와아! 모든 다리를 완공하고 등대 섬에 도착했어요!"
+                      ? "와아! 마지막 다리가 섬에 딱 이어졌어요!"
                       : "좋아요! 다리가 한 칸 완성되어 섬에 가까워졌어요!"
                     : `${themeMeta.rewardEmoji} 완벽해요! 옆 보상함에 문장이 저장됐어요!`
         : theme === "sail"
@@ -1607,7 +1719,13 @@ export function Game({
         }
         return;
       }
-      if ((e.key === "r" || e.key === "R") && k.round && k.phase !== "over" && k.phase !== "clear") {
+      if (
+        (e.key === "r" || e.key === "R") &&
+        k.round &&
+        k.phase !== "over" &&
+        k.phase !== "clear" &&
+        k.phase !== "arriving"
+      ) {
         const upgQ = (k.round.sentence as UpgradeSentence).question;
         if (upgQ) {
           e.preventDefault();
@@ -1757,8 +1875,9 @@ export function Game({
   const tileById = (id: string | null | undefined) => round?.tiles.find((t) => t.id === id);
   const clearing = phase === "clearing";
   const landing = phase === "landing";
+  const arriving = phase === "arriving";
   const isFinalClear = clearing && stage === "hint" && cleared + 1 >= activeGoal;
-  const showLabels = labelled || clearing || landing;
+  const showLabels = labelled || clearing || landing || arriving;
   const hints = round && stage === "hint" ? hintSlots(round.slots) : [];
   const nextEmpty = placed.indexOf(null);
   const activeSlot =
@@ -1790,7 +1909,7 @@ export function Game({
         ${THEME_STAGE_STYLES}
         @keyframes tetris-float {
           0%, 100% { transform: translateY(0px); }
-          50% { transform: translateY(-7px); }
+          50% { transform: translateY(-6px); }
         }
         @keyframes wave-slide {
           0%, 100% { transform: translateY(0px); }
@@ -1801,10 +1920,41 @@ export function Game({
           25% { transform: translateX(-2px); }
           75% { transform: translateX(2px); }
         }
+        @keyframes sail-plank-drop {
+          0% { transform: translateX(-50%) translateY(-16px) scale(0.92); opacity: 0.7; }
+          65% { transform: translateX(-50%) translateY(2px) scale(1.03); opacity: 1; }
+          100% { transform: translateX(-50%) translateY(0px) scale(1); opacity: 1; }
+        }
+        @keyframes sail-rabbit-run {
+          0%   { left: 14%; bottom: 8%;  transform: translateX(-50%) translateY(0px); }
+          14%  { left: 24%; bottom: 13%; transform: translateX(-50%) translateY(-9px); }
+          28%  { left: 36%; bottom: 19%; transform: translateX(-50%) translateY(0px); }
+          42%  { left: 48%; bottom: 25%; transform: translateX(-50%) translateY(-9px); }
+          56%  { left: 60%; bottom: 30%; transform: translateX(-50%) translateY(0px); }
+          70%  { left: 71%; bottom: 35%; transform: translateX(-50%) translateY(-10px); }
+          85%  { left: 79%; bottom: 42%; transform: translateX(-50%) translateY(-16px); }
+          100% { left: 86%; bottom: 42%; transform: translateX(-50%) translateY(0px); }
+        }
+        @keyframes sail-rabbit-hop {
+          0%, 100% { transform: translateX(-50%) translateY(0px) scale(1, 1); }
+          25% { transform: translateX(-50%) translateY(-18px) scale(0.94, 1.07); }
+          50% { transform: translateX(-50%) translateY(0px) scale(1.08, 0.92); }
+          75% { transform: translateX(-50%) translateY(-12px) scale(0.96, 1.05); }
+        }
+        @keyframes sail-pop-cheer {
+          0% { transform: scale(0.5) translateY(6px); opacity: 0; }
+          65% { transform: scale(1.08) translateY(-2px); opacity: 1; }
+          100% { transform: scale(1) translateY(0px); opacity: 1; }
+        }
         .animate-wave-slide { animation: wave-slide 1.5s ease-in-out infinite; }
         .animate-danger-jiggle { animation: danger-jiggle 0.28s ease-in-out infinite; }
+        .sail-plank-drop { animation: sail-plank-drop 0.36s cubic-bezier(0.22, 1, 0.36, 1); }
+        .sail-rabbit-run { animation: sail-rabbit-run 1.45s linear forwards; }
+        .sail-rabbit-hop { animation: sail-rabbit-hop 0.85s ease-in-out infinite; }
+        .sail-pop-cheer { animation: sail-pop-cheer 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
         @media (prefers-reduced-motion: reduce) {
-          .animate-float-gentle, .animate-wave-slide, .animate-danger-jiggle {
+          .animate-float-gentle, .animate-wave-slide, .animate-danger-jiggle,
+          .sail-plank-drop, .sail-rabbit-run, .sail-rabbit-hop, .sail-pop-cheer {
             animation: none !important;
           }
         }
@@ -1989,7 +2139,7 @@ export function Game({
         )}
         style={stageBgStyle}
       >
-        {/* 0.2초 번쩍임 플래시 & 만화 의성어 팝업 (WHOOSH! / CHOMP! / TURBO! / ROAR! / DING!) */}
+        {/* 0.2초 번쩍임 플래시 & 만화 의성어 팝업 */}
         {comicCallout ? (
           <>
             <div
@@ -2014,7 +2164,7 @@ export function Game({
         ) : null}
 
         {bonusToast ? (
-          <div className="pointer-events-none absolute top-2 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full bg-primary px-3 py-1 text-xs font-bold text-primary-foreground shadow-md">
+          <div className="pointer-events-none absolute top-11 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-full bg-primary px-3 py-1 text-xs font-bold text-primary-foreground shadow-md">
             {bonusToast}
           </div>
         ) : null}
@@ -2048,16 +2198,16 @@ export function Game({
               />
             ) : null}
 
-            {/* 단어 블록 (테마별 오브젝트 스타일링) */}
+            {/* 단어 블록 (토끼 항해는 바다 수면 위 left~등대 앞쪽에 배치) */}
             <div
               ref={tilesWrapRef}
-              style={theme === "sail" ? { top: "32%" } : undefined}
+              style={theme === "sail" ? { top: "39%" } : undefined}
               className={cn(
-                "z-10 flex w-full flex-wrap items-start justify-center px-2.5",
+                "z-10 flex w-full flex-wrap items-start",
                 theme === "sail"
-                  ? "absolute inset-x-0 gap-x-2 gap-y-2 pt-0"
-                  : "relative gap-x-2 gap-y-3 pt-3.5",
-                phase === "paused" && "invisible",
+                  ? "absolute inset-x-0 justify-start gap-x-1.5 gap-y-2 pt-0 pl-2 pr-12 sm:justify-center"
+                  : "relative justify-center gap-x-2 gap-y-3 px-2.5 pt-3.5",
+                (phase === "paused" || arriving) && "invisible pointer-events-none",
               )}
             >
               {round?.tiles.map((tile, n) => {
@@ -2085,7 +2235,7 @@ export function Game({
                     type="button"
                     data-testid="tile"
                     data-hidden={hidden ? "true" : "false"}
-                    disabled={voice || isPlaced || landing}
+                    disabled={voice || isPlaced || landing || arriving}
                     onClick={() => tapTile(tile.id, tile.text)}
                     className={cn(
                       "max-w-full will-change-transform focus:outline-none",
@@ -2155,7 +2305,7 @@ export function Game({
                                           : theme === "rocket"
                                             ? "border-2 border-amber-300/60 bg-slate-900/95 text-amber-100"
                                             : theme === "sail"
-                                              ? "min-h-9 border-0 bg-transparent px-3.5 py-1 text-[13px] text-amber-950 drop-shadow-sm active:translate-y-0.5"
+                                              ? "min-h-8 border-0 bg-transparent px-3 py-1 text-[12px] text-amber-950 drop-shadow-sm active:translate-y-0.5"
                                               : "block-3d bg-white text-slate-900 shadow-sm hover:brightness-[0.98] active:translate-y-0.5",
                           isLit && "block-3d border-primary bg-primary text-primary-foreground opacity-100",
                           shakeTile === tile.id && "animate-shake bg-destructive text-destructive-foreground",
@@ -2219,7 +2369,7 @@ export function Game({
               })}
             </div>
 
-            {/* 토끼 항해(sail) 테마: 하늘 1-2-3 HUD + 사선 다리 건설 + 토끼 트랙 */}
+            {/* 토끼 항해(sail) 테마: 직선 사선 다리 건설 + 완공 달리기/착지 환호 */}
             {theme === "sail" ? (
               <SailBridgeTrack
                 stage={stage}
@@ -2229,8 +2379,10 @@ export function Game({
                 stageMood={stageMood}
                 voice={voice}
                 slotFilledCount={slotFilledCount}
+                slotTotal={slotTotal}
                 combo={combo}
                 clearedItems={clearedList}
+                sailArrived={sailArrived}
                 onReplay={(text, idx) => {
                   replayAudio(text, 0.94);
                   setCoachMsg(`다리 #${idx + 1}: ${text}`);
@@ -2256,7 +2408,7 @@ export function Game({
             </div>
           </div>
 
-          {/* 오른쪽 진행 타워: 티라노 추격전은 캠프 탈출 거리 트랙, 토끼 항해는 등대 섬 확보를 위해 숨김 */}
+          {/* 오른쪽 진행 타워: 토끼 항해는 등대 섬 확보를 위해 숨김 */}
           {theme === "dino" ? (
             <DinoChaseRail
               cleared={cleared}
@@ -2330,12 +2482,16 @@ export function Game({
             data-testid={clearing ? "completed" : "frame"}
             className={cn(
               "relative z-30 shrink-0 border-t-2 bg-card/95 px-2 pt-2 pb-2.5",
-              clearing ? "border-success" : landing ? "border-destructive" : "border-border",
+              clearing || arriving ? "border-success" : landing ? "border-destructive" : "border-border",
               burst && "animate-burst",
             )}
           >
             <p className="mt-0.5 min-h-5 text-center text-xs font-semibold" data-testid="prompt">
-              {clearing ? (
+              {arriving ? (
+                <span className="text-success">
+                  {sailArrived ? "우와! 등대 섬 도착 완료! ⭐" : "완성된 다리를 건너 섬으로 달려가는 중…"}
+                </span>
+              ) : clearing ? (
                 <span className="text-success">
                   {hasUpgradePrompt && upgSentence?.easyAlt ? (
                     <>
@@ -2546,12 +2702,12 @@ export function Game({
         </div>
       ) : null}
 
-      {/* 미션 클리어 성과 화면 */}
+      {/* 미션 클리어 성과 화면 (상단 잘림 방지) */}
       {phase === "clear" ? (
         <div
           role="dialog"
           aria-label="미션 클리어"
-          className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-background/92 p-4"
+          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-background/92 p-3 sm:p-4"
           style={
             theme === "sail"
               ? {
@@ -2562,19 +2718,19 @@ export function Game({
               : undefined
           }
         >
-          <div className="w-full max-w-sm rounded-2xl bg-card/88 p-5 shadow-lg ring-1 ring-border backdrop-blur-xs">
+          <div className="my-auto w-full max-w-sm rounded-2xl bg-card/90 p-4 shadow-lg ring-1 ring-border backdrop-blur-xs">
             <div className="flex flex-col items-center">
               {theme === "sail" ? (
                 <img
                   src="/rabbit-star.png"
                   alt="섬 도착 성공"
-                  className="h-24 w-auto object-contain drop-shadow-md"
+                  className="h-20 w-auto animate-bounce object-contain drop-shadow-md"
                 />
               ) : (
                 <CarrieAvatar size="lg" />
               )}
-              <div className="mt-2 flex items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 rounded-full bg-success/15 px-3 py-1 text-xs font-extrabold text-success">
+              <div className="mt-1.5 flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 rounded-full bg-success/15 px-3 py-0.5 text-xs font-extrabold text-success">
                   <Trophy className="size-3.5" />
                   {theme === "escape"
                     ? "ESCAPE COMPLETE!"
@@ -2587,34 +2743,34 @@ export function Game({
                           : "STAGE CLEAR!"}
                 </span>
                 {streakDays > 0 ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-extrabold text-amber-700">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-extrabold text-amber-700">
                     <Flame className="size-3.5" /> {streakDays}일 연속
                   </span>
                 ) : null}
               </div>
-              <p className="mt-1.5 text-3xl tracking-widest text-amber-400" aria-label={`별 ${stars}개`}>
+              <p className="mt-1 text-2xl tracking-widest text-amber-400" aria-label={`별 ${stars}개`}>
                 {"★".repeat(stars)}
                 <span className="text-border">{"★".repeat(3 - stars)}</span>
               </p>
-              <h2 className="mt-0.5 text-center font-display text-2xl font-extrabold text-foreground">
+              <h2 className="mt-0.5 text-center font-display text-xl font-extrabold text-foreground">
                 {themeMeta.rewardEmoji} {activeGoal}문장 모두 정복했어요!
               </h2>
-              <p className="mt-1 text-center text-sm text-muted-foreground">
+              <p className="mt-0.5 text-center text-xs text-muted-foreground">
                 점수 <span className="font-bold text-primary">{score}</span> · 모은 보상 {themeMeta.rewardEmoji.repeat(Math.min(5, cleared))}
               </p>
             </div>
 
             <ScorePanel appMode={appMode} level={level} score={score} cleared={cleared} />
 
-            <div className="mt-4">
+            <div className="mt-3">
               <h3 className="flex items-center gap-1 text-xs font-bold text-foreground">
                 <Sparkles className="size-3.5 text-primary" /> 오늘 입으로 완성한 {cleared}문장
               </h3>
-              <ul className="mt-1.5 max-h-44 space-y-1.5 overflow-y-auto text-xs">
+              <ul className="mt-1.5 max-h-36 space-y-1.5 overflow-y-auto text-xs">
                 {clearedList.map((item, idx) => (
                   <li
                     key={`${idx}-${item.text}`}
-                    className="flex items-center justify-between gap-2 rounded-lg bg-muted px-2.5 py-2"
+                    className="flex items-center justify-between gap-2 rounded-lg bg-muted px-2.5 py-1.5"
                   >
                     <div className="min-w-0">
                       <p className="font-bold break-words text-foreground">
@@ -2644,11 +2800,11 @@ export function Game({
               </ul>
             </div>
 
-            <div className="mt-5 grid grid-cols-2 gap-2">
+            <div className="mt-4 grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={onExit}
-                className="h-11 rounded-md bg-secondary text-sm font-semibold text-secondary-foreground"
+                className="h-10 rounded-md bg-secondary text-sm font-semibold text-secondary-foreground"
               >
                 처음으로
               </button>
@@ -2656,7 +2812,7 @@ export function Game({
                 type="button"
                 disabled={loadingNextSet}
                 onClick={() => (onNextSet ? onNextSet() : restart())}
-                className="block-3d h-11 rounded-md bg-primary text-sm font-bold text-primary-foreground disabled:opacity-60"
+                className="block-3d h-10 rounded-md bg-primary text-sm font-bold text-primary-foreground disabled:opacity-60"
               >
                 {loadingNextSet ? "새 문장 준비 중…" : `새 ${goalCount}문장 도전`}
               </button>
@@ -2670,9 +2826,9 @@ export function Game({
         <div
           role="dialog"
           aria-label="오늘의 성취 및 오답 복습"
-          className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-background/92 p-4"
+          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-background/92 p-3 sm:p-4"
         >
-          <div className="w-full max-w-sm rounded-2xl bg-card p-5 shadow-lg ring-1 ring-border">
+          <div className="my-auto w-full max-w-sm rounded-2xl bg-card p-5 shadow-lg ring-1 ring-border">
             <div className="flex flex-col items-center text-center">
               <CarrieAvatar size="md" />
               <span className="mt-2 rounded-full bg-indigo-100 px-3 py-0.5 text-xs font-bold text-indigo-700">
