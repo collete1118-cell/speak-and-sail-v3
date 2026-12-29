@@ -69,6 +69,7 @@ export type GameTheme =
   | "gas"
   | "dino"
   | "cat"
+  | "sail"
   | "escape"
   | "parkour"
   | "hacker"
@@ -140,6 +141,17 @@ export const THEME_META: Record<GameTheme, ThemeOption> = {
     rewardEmoji: "🐟",
     rewardName: "생선 바구니",
     hitText: "야옹! 고양이가 블록을 톡 쳐버렸어요!",
+    isDark: false,
+  },
+  sail: {
+    id: "sail",
+    audience: "kids",
+    emoji: "⛵",
+    label: "토끼 항해",
+    desc: "등대 섬 도착",
+    rewardEmoji: "⭐",
+    rewardName: "도착 별",
+    hitText: "파도가 덮쳤어요! 다시 한 번 힘내서 저어 봐요!",
     isDark: false,
   },
   // 중·고등 4종
@@ -551,6 +563,13 @@ function getStageBgStyle(theme: GameTheme) {
       return { background: "linear-gradient(180deg, #fef9c3 0%, #fef3c7 55%, #fde68a 100%)" };
     case "cat":
       return { background: "linear-gradient(180deg, #fff1f2 0%, #ffe4e6 58%, #fecdd3 100%)" };
+    case "sail":
+      return {
+        backgroundImage: "url('/sail-bg.png')",
+        backgroundSize: "cover",
+        backgroundPosition: "center",
+        backgroundRepeat: "no-repeat",
+      };
     case "escape":
       return {
         backgroundImage:
@@ -1750,6 +1769,15 @@ export function Game({
                       ) : null}
 
                       <span
+                        style={
+                          theme === "sail" && !hidden && !isLit
+                            ? {
+                                backgroundImage: "url('/plank.webp')",
+                                backgroundSize: "100% 100%",
+                                backgroundRepeat: "no-repeat",
+                              }
+                            : undefined
+                        }
                         className={cn(
                           "relative flex min-h-11 animate-pop-in items-center justify-center px-3 py-1.5 text-center text-sm leading-tight font-bold break-words transition-colors",
                           theme === "shark"
@@ -1790,7 +1818,9 @@ export function Game({
                                           ? "bg-purple-950/95 text-fuchsia-100 shadow-[0_0_10px_rgba(217,70,239,0.28)]"
                                           : theme === "rocket"
                                             ? "border-2 border-amber-300/60 bg-slate-900/95 text-amber-100"
-                                            : "block-3d bg-white text-slate-900 shadow-sm hover:brightness-[0.98] active:translate-y-0.5",
+                                            : theme === "sail"
+                                              ? "border-0 bg-transparent px-4 py-2.5 text-amber-950 drop-shadow-xs active:translate-y-0.5"
+                                              : "block-3d bg-white text-slate-900 shadow-sm hover:brightness-[0.98] active:translate-y-0.5",
                           isLit && "block-3d border-primary bg-primary text-primary-foreground opacity-100",
                           shakeTile === tile.id && "animate-shake bg-destructive text-destructive-foreground",
                         )}
@@ -2152,6 +2182,15 @@ export function Game({
           role="dialog"
           aria-label="미션 클리어"
           className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-background/92 p-4"
+          style={
+            theme === "sail"
+              ? {
+                  backgroundImage: "url('/sail-arrival.png')",
+                  backgroundSize: "cover",
+                  backgroundPosition: "center",
+                }
+              : undefined
+          }
         >
           <div className="w-full max-w-sm rounded-2xl bg-card p-5 shadow-lg ring-1 ring-border">
             <div className="flex flex-col items-center">
