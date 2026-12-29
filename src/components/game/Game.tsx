@@ -407,6 +407,24 @@ function AttackVisual({
   danger: boolean;
   hit: boolean;
 }) {
+  if (theme === "sail") {
+    return (
+      <div className="relative h-full w-full overflow-visible">
+        <svg viewBox="0 0 400 26" preserveAspectRatio="none" className="animate-wave-slide block h-6 w-full shrink-0" aria-hidden="true">
+          <path d="M0,12 Q25,2 50,12 T100,12 T150,12 T200,12 T250,12 T300,12 T350,12 T400,12 L400,26 L0,26 Z" fill="rgba(255,255,255,0.65)" />
+          <path d="M0,16 Q25,6 50,16 T100,16 T150,16 T200,16 T250,16 T300,16 T350,16 T400,16 L400,26 L0,26 Z" fill={danger || hit ? "rgba(2,132,199,0.85)" : "rgba(14,165,233,0.75)"} />
+        </svg>
+        <div
+          className="h-full w-full"
+          style={{
+            background: danger || hit
+              ? "linear-gradient(180deg, rgba(2,132,199,0.82) 0%, rgba(3,105,161,0.92) 100%)"
+              : "linear-gradient(180deg, rgba(14,165,233,0.62) 0%, rgba(2,132,199,0.84) 100%)",
+          }}
+        />
+      </div>
+    );
+  }
   if (theme === "cat") {
     return (
       <div className="relative h-full w-full overflow-visible">
@@ -604,6 +622,153 @@ function getStageBgStyle(theme: GameTheme) {
   }
 }
 
+/** 토끼 항해(sail) 전용: 단계별 다리 건설 + 행동별 토끼 캐릭터 트랙 */
+function SailBridgeTrack({
+  stage,
+  phase,
+  cleared,
+  goal,
+  stageMood,
+  voice,
+}: {
+  stage: Stage;
+  phase: Phase;
+  cleared: number;
+  goal: number;
+  stageMood: StageMood;
+  voice: boolean;
+}) {
+  const clearing = phase === "clearing";
+  const landing = phase === "landing";
+  const settling = phase === "settling";
+
+  // 행동에 따른 토끼 이미지 자동 선택
+  const rabbitSrc =
+    phase === "clear" || cleared >= goal
+      ? "/rabbit-star.png"
+      : landing
+        ? "/rabbit-oops.png"
+        : clearing
+          ? "/rabbit-cheer.png"
+          : settling
+            ? "/rabbit-walk.png"
+            : voice && phase === "playing"
+              ? "/rabbit-speak.png"
+              : stageMood >= 2
+                ? "/rabbit-think.png"
+                : "/rabbit-idle.png";
+
+  // 현재 진행 중인 다리 위치 (0 ~ goal-1)
+  const currentIdx = Math.min(cleared, goal - 1);
+
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-1 z-[25] flex flex-col items-center px-1.5">
+      {/* 행동 안내 미니 배지 (탭 / 말하기 아이콘) */}
+      {phase === "playing" ? (
+        <div className="mb-1 inline-flex items-center gap-1 rounded-full border border-amber-300 bg-white/90 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-950 shadow-xs">
+          <img
+            src={voice ? "/icon-mic.png" : "/icon-tap-hand.png"}
+            alt=""
+            className="size-4 object-contain"
+            onError={(e) => {
+              e.currentTarget.style.display = "none";
+            }}
+          />
+          <span>
+            {voice
+              ? stage === "speak"
+                ? "말해서 튼튼한 다리 깔기!"
+                : "힌트 보고 랜턴 다리 완성!"
+              : "판자를 탭해서 다리 기초 놓기!"}
+          </span>
+        </div>
+      ) : null}
+
+      {/* 출발 램프 + 5칸 다리 + 섬 도착 부두 */}
+      <div className="relative flex w-full items-end justify-between gap-0.5">
+        {/* 출발 램프 */}
+        <img
+          src="/bridge-start-ramp.png"
+          alt="출발 램프"
+          className="h-9 w-9 shrink-0 object-contain drop-shadow-xs"
+          onError={(e) => {
+            e.currentTarget.style.display = "none";
+          }}
+        />
+
+        {/* 문장 수(기본 5칸)만큼 다리 구간 생성 */}
+        <div className="grid flex-1 items-end gap-0.5" style={{ gridTemplateColumns: `repeat(${goal}, minmax(0, 1fr))` }}>
+          {Array.from({ length: goal }, (_, i) => {
+            const isBuilt = i < cleared;
+            const isCurrent = i === currentIdx && cleared < goal;
+
+            let bridgeImg: string | null = null;
+            if (isBuilt) {
+              bridgeImg = "/bridge-complete-hint.png";
+            } else if (isCurrent) {
+              if (landing) bridgeImg = "/bridge-damaged-gap.png";
+              else if (stage === "place") bridgeImg = "/bridge-foundation-place.png";
+              else if (stage === "speak") bridgeImg = "/bridge-deck-speak.png";
+              else bridgeImg = "/bridge-complete-hint.png";
+            }
+
+            return (
+              <div key={i} className="relative flex h-11 flex-col items-center justify-end">
+                {/* 현재 진행 중인 다리 위에 토끼 배치 */}
+                {isCurrent ? (
+                  <img
+                    src={rabbitSrc}
+                    alt="항해 토끼"
+                    className={cn(
+                      "absolute -top-11 z-10 h-16 w-auto object-contain drop-shadow-md transition-all duration-300",
+                      clearing && "-translate-y-1.5 scale-110",
+                      landing && "-rotate-6",
+                    )}
+                    onError={(e) => {
+                      e.currentTarget.style.display = "none";
+                    }}
+                  />
+                ) : null}
+
+                {bridgeImg ? (
+                  <img
+                    src={bridgeImg}
+                    alt={`다리 ${i + 1}`}
+                    className={cn(
+                      "h-10 w-full object-contain drop-shadow-xs transition-all duration-300",
+                      isCurrent && landing && "animate-shake",
+                    )}
+                  />
+                ) : (
+                  <div className="mb-1.5 h-3 w-full rounded-full border border-dashed border-white/60 bg-sky-200/35" />
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* 오른쪽 섬 도착 부두 (5문장 완료 시 토끼가 이곳에 도착) */}
+        <div className="relative flex shrink-0 flex-col items-center justify-end">
+          {cleared >= goal ? (
+            <img
+              src="/rabbit-star.png"
+              alt="섬 도착 토끼"
+              className="absolute -top-12 z-10 h-16 w-auto animate-bounce object-contain drop-shadow-md"
+            />
+          ) : null}
+          <img
+            src="/bridge-end-pier.png"
+            alt="섬 도착 부두"
+            className="h-11 w-11 object-contain drop-shadow-sm"
+            onError={(e) => {
+              e.currentTarget.style.display = "none";
+            }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
 export function Game({
   sentences,
   level,
@@ -1868,6 +2033,17 @@ export function Game({
               })}
             </div>
 
+            {/* 토끼 항해(sail) 테마: 다리 건설 + 토끼 트랙 */}
+            {theme === "sail" ? (
+              <SailBridgeTrack
+                stage={stage}
+                phase={phase}
+                cleared={cleared}
+                goal={activeGoal}
+                stageMood={stageMood}
+                voice={voice}
+              />
+            ) : null}
             {/* 하단 공격 레이어 */}
             <div
               ref={attackElRef}
@@ -2194,7 +2370,15 @@ export function Game({
         >
           <div className="w-full max-w-sm rounded-2xl bg-card p-5 shadow-lg ring-1 ring-border">
             <div className="flex flex-col items-center">
-              <CarrieAvatar size="lg" />
+              {theme === "sail" ? (
+                <img
+                  src="/rabbit-star.png"
+                  alt="섬 도착 성공"
+                  className="h-24 w-auto object-contain drop-shadow-md"
+                />
+              ) : (
+                <CarrieAvatar size="lg" />
+              )}
               <div className="mt-2 flex items-center gap-1.5">
                 <span className="inline-flex items-center gap-1 rounded-full bg-success/15 px-3 py-1 text-xs font-extrabold text-success">
                   <Trophy className="size-3.5" />
@@ -2202,9 +2386,11 @@ export function Game({
                     ? "ESCAPE COMPLETE!"
                     : theme === "dino"
                       ? "CAMP REACHED!"
-                      : isRetryMode
-                        ? "오답 정복 완료!"
-                        : "STAGE CLEAR!"}
+                      : theme === "sail"
+                        ? "🏝️ 섬 도착 성공!"
+                        : isRetryMode
+                          ? "오답 정복 완료!"
+                          : "STAGE CLEAR!"}
                 </span>
                 {streakDays > 0 ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-extrabold text-amber-700">
