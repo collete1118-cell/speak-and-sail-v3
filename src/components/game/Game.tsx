@@ -273,6 +273,20 @@ type Phase =
 type SailIntroStep = "drift" | "relieved" | "worry" | "done";
 type DockMood = "worry" | "relieved" | "oops" | "cheer" | "correct" | "star";
 
+interface SailUpgradeData {
+  key: number;
+  stage: Stage;
+  segIndex: number;
+  imgSrc: string;
+  title: string;
+  subtitle: string;
+  stepNum: 1 | 2 | 3;
+  targetLeftPct: number;
+  targetBottomPct: number;
+  segWidthPct: number;
+  phase: "pop" | "fly" | "dock";
+}
+
 interface ClearedItem {
   text: string;
   ko?: string;
@@ -348,12 +362,13 @@ const SPOKEN_GAP_MS = 130;
 const MIC_RESUME_AFTER_TTS_MS = 450;
 const STREAK_KEY = "sentence-tetris:streak";
 
-// 토끼 항해 인트로 타이밍 (ms)
+// 토끼 항해 인트로 & 다리 업그레이드 타이밍 (ms)
 const SAIL_DRIFT_MS = 2600;
 const SAIL_RELIEVED_MS = 1400;
 const SAIL_WORRY_MS = 1750;
-
-// 확장자(.webp/.png)가 달라도 자동으로 찾아 보여 주는 후보 목록
+const SAIL_UPGRADE_FLY_MS = 920;
+const SAIL_UPGRADE_DOCK_MS = 1360;
+const SAIL_UPGRADE_HOLD_MS = 1720;
 
 // 토끼 항해 이미지 (.png 기준, 누락 시 기존 대체 이미지로 자동 폴백)
 const SAIL_SPRITE_CANDIDATES = {
@@ -368,6 +383,44 @@ const SAIL_SPRITE_CANDIDATES = {
   star: ["/rabbit-star.png", "/rabbit-cheer.png", "/rabbit-idle.png"],
   walk: ["/rabbit-walk.png", "/rabbit-idle.png"],
 } as const;
+
+// 우선순위대로 미리 불러와 디코딩까지 끝낼 토끼 항해 이미지 목록
+const SAIL_PRELOAD_URLS = [
+  "/sail-bg.png",
+  "/bridge-start-ramp.png",
+  "/bridge-end-pier.png",
+  "/bridge-post-lantern.png",
+  "/bridge-foundation-place.png",
+  "/bridge-deck-speak.png",
+  "/bridge-complete-hint.png",
+  "/bridge-damaged-gap.png",
+  "/raft-empty.png",
+  "/rabbit-panic.png",
+  "/rabbit-relieved.png",
+  "/rabbit-worry.png",
+  "/rabbit-cheer.png",
+  "/rabbit-correct.png",
+  "/rabbit-oops.png",
+  "/rabbit-walk.png",
+  "/rabbit-star.png",
+  "/rabbit-think.png",
+  "/rabbit-idle.png",
+  "/prop-star.png",
+  "/prop-anchor-post.png",
+  "/prop-barrel.png",
+  "/prop-buoy.png",
+  "/water-splash.png",
+  "/plank-short.png",
+  "/plank-medium.png",
+  "/plank-medium-2.png",
+  "/plank-long.png",
+  "/icon-mic.png",
+  "/icon-tap-hand.png",
+  "/sail-arrival.png",
+] as const;
+
+// 한 번 디코딩한 이미지를 유지해 재시작·표정 전환 시 깜빡임 방지
+const sailImageCache = new Map<string, HTMLImageElement>();
 
 const SAIL_WAVE_PALETTES = [
   {
@@ -401,6 +454,157 @@ const SAIL_WAVE_PALETTES = [
 ] as const;
 
 const slotOfTile = (tileId: string) => Number(tileId.slice(tileId.lastIndexOf("-") + 1));
+
+function getSailBridgeSegWidth(goal: number): number {
+  const segCount = Math.max(1, goal);
+  return Math.min(24, Math.max(15, 92 / segCount + 2.2));
+}
+
+function getSailBridgeSegPos(i: number, goal: number) {
+  const segCount = Math.max(1, goal);
+  const startLeft = 14;
+  const endLeft = 69;
+  const startBottom = 3;
+  const endBottom = 29;
+  const t = segCount === 1 ? 0.5 : i / (segCount - 1);
+  return {
+    leftPct: startLeft + t * (endLeft - startLeft),
+    bottomPct: startBottom + t * (endBottom - startBottom),
+  };
+}
+
+// ---------- 토끼 항해 전용 합성 효과음 (별도 MP3 없이 바로 작동) ----------
+let sailAudioCtx: AudioContext | null = null;
+
+function getSailAudioCtx(): AudioContext | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const AudioCtor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtor) return null;
+    if (!sailAudioCtx || sailAudioCtx.state === "closed") {
+      sailAudioCtx = new AudioCtor();
+    }
+    if (sailAudioCtx.state === "suspended") {
+      void sailAudioCtx.resume().catch(() => {});
+    }
+    return sailAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+function playSailNote(
+  ctx: AudioContext,
+  freq: number,
+  when: number,
+  dur: number,
+  gainPeak: number,
+  type: OscillatorType = "triangle",
+  freqEnd?: number,
+) {
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, when);
+  if (freqEnd !== undefined) {
+    osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), when + dur);
+  }
+  gain.gain.setValueAtTime(0.0001, when);
+  gain.gain.linearRampToValueAtTime(gainPeak, when + 0.014);
+  gain.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(when);
+  osc.stop(when + dur + 0.02);
+}
+
+function playSailWoodKnock(
+  ctx: AudioContext,
+  when: number,
+  filterFreq: number,
+  pitchFrom: number,
+  gainPeak: number,
+) {
+  // 짧은 필터 노이즈로 나무 부딪힘 질감 추가
+  const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * 0.045));
+  const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < sampleCount; i++) {
+    data[i] = (Math.random() * 2 - 1) * (1 - i / sampleCount);
+  }
+  const noise = ctx.createBufferSource();
+  noise.buffer = buffer;
+  const filter = ctx.createBiquadFilter();
+  filter.type = "bandpass";
+  filter.frequency.setValueAtTime(filterFreq, when);
+  filter.Q.setValueAtTime(2.2, when);
+  const nGain = ctx.createGain();
+  nGain.gain.setValueAtTime(gainPeak * 0.55, when);
+  nGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.055);
+  noise.connect(filter);
+  filter.connect(nGain);
+  nGain.connect(ctx.destination);
+  noise.start(when);
+  noise.stop(when + 0.06);
+
+  // 저음 바디 울림
+  playSailNote(ctx, pitchFrom, when, 0.085, gainPeak, "triangle", pitchFrom * 0.48);
+}
+
+function playSailBridgeUpgradeSfx(st: Stage) {
+  const ctx = getSailAudioCtx();
+  if (!ctx) return;
+  try {
+    const t = ctx.currentTime + 0.01;
+    if (st === "place") {
+      // 1단계 기초: 뚝! 딱! + 밝은 도-미
+      playSailWoodKnock(ctx, t, 680, 210, 0.22);
+      playSailWoodKnock(ctx, t + 0.09, 860, 260, 0.19);
+      playSailNote(ctx, 523.25, t + 0.16, 0.20, 0.14, "triangle");
+      playSailNote(ctx, 659.25, t + 0.25, 0.26, 0.16, "triangle");
+    } else if (st === "speak") {
+      // 2단계 보강: 단단한 찰칵 체결 + 상승 3화음
+      playSailWoodKnock(ctx, t, 980, 240, 0.20);
+      playSailWoodKnock(ctx, t + 0.08, 1280, 320, 0.20);
+      playSailNote(ctx, 587.33, t + 0.15, 0.18, 0.14, "triangle");
+      playSailNote(ctx, 739.99, t + 0.23, 0.18, 0.15, "triangle");
+      playSailNote(ctx, 880.0, t + 0.31, 0.30, 0.17, "sine");
+    } else {
+      // 3단계 완공: 경쾌한 팡파르 + 반짝 벨
+      playSailWoodKnock(ctx, t, 1100, 280, 0.16);
+      playSailNote(ctx, 523.25, t + 0.06, 0.18, 0.15, "triangle");
+      playSailNote(ctx, 659.25, t + 0.14, 0.18, 0.15, "triangle");
+      playSailNote(ctx, 783.99, t + 0.22, 0.20, 0.16, "triangle");
+      playSailNote(ctx, 1046.5, t + 0.31, 0.42, 0.18, "triangle");
+      playSailNote(ctx, 1318.5, t + 0.39, 0.34, 0.10, "sine");
+      playSailNote(ctx, 1568.0, t + 0.46, 0.38, 0.09, "sine");
+    }
+  } catch {
+    // 오디오 오류가 나도 게임 진행에는 영향 없음
+  }
+}
+
+function playSailBridgeDockSfx(st: Stage) {
+  const ctx = getSailAudioCtx();
+  if (!ctx) return;
+  try {
+    const t = ctx.currentTime + 0.01;
+    if (st === "place") {
+      playSailWoodKnock(ctx, t, 520, 155, 0.18);
+    } else if (st === "speak") {
+      playSailWoodKnock(ctx, t, 760, 190, 0.17);
+      playSailNote(ctx, 783.99, t + 0.04, 0.16, 0.08, "sine");
+    } else {
+      playSailWoodKnock(ctx, t, 900, 220, 0.16);
+      playSailNote(ctx, 1046.5, t + 0.03, 0.18, 0.09, "sine");
+      playSailNote(ctx, 1318.5, t + 0.09, 0.24, 0.08, "sine");
+    }
+  } catch {
+    // 오디오 오류가 나도 게임 진행에는 영향 없음
+  }
+}
 
 function recordDailyStreak(): number {
   try {
@@ -729,11 +933,10 @@ function getStageBgStyle(theme: GameTheme) {
     case "cat":
       return { background: "linear-gradient(180deg, #fff1f2 0%, #ffe4e6 58%, #fecdd3 100%)" };
     case "sail":
+      // 바다 배경 <img>가 뜨는 잠깐 사이에도 빈 화면이 안 보이게 바다색 그라데이션을 먼저 깔아둠
       return {
-        backgroundImage: "url('/sail-bg.png')",
-        backgroundSize: "cover",
-        backgroundPosition: "center",
-        backgroundRepeat: "no-repeat",
+        backgroundColor: "#0ea5e9",
+        backgroundImage: "linear-gradient(180deg, #7dd3fc 0%, #38bdf8 48%, #0284c7 100%)",
       };
     case "escape":
       return {
@@ -777,7 +980,7 @@ function getPlankSrc(text: string, index: number): string {
   return "/plank-long.png";
 }
 
-/** 토끼 항해(sail) 전용: 매 판 리셋되는 표류 뗏목 인트로 → 선착장 안도 → 걱정 대기 → 맞출 때마다 방방 뛰기 → 성공 후 단계별 다리 건설 → 완공 시 일괄 달리기·착지 환호 */
+/** 토끼 항해(sail) 전용: 매 판 리셋되는 표류 뗏목 인트로 → 선착장 안도 → 걱정 대기 → 맞출 때마다 방방 뛰기 → 성공 시 중앙 "뿅!" 팝업 후 다리 자리로 날아가 합체 → 완공 시 일괄 달리기·착지 환호 */
 function SailBridgeTrack({
   stage,
   phase,
@@ -794,6 +997,7 @@ function SailBridgeTrack({
   sailHappyFlash,
   sailHappyTick,
   sailArrived,
+  sailUpgrade,
   onReplay,
 }: {
   stage: Stage;
@@ -811,6 +1015,7 @@ function SailBridgeTrack({
   sailHappyFlash: boolean;
   sailHappyTick: number;
   sailArrived: boolean;
+  sailUpgrade: SailUpgradeData | null;
   onReplay: (text: string, idx: number) => void;
 }) {
   const [driftRaftSrc, setDriftRaftSrc] = useState<string | null>(null);
@@ -824,6 +1029,8 @@ function SailBridgeTrack({
   const landing = phase === "landing";
   const arriving = phase === "arriving";
   const isFinalClearing = clearing && stage === "hint" && cleared + 1 >= goal;
+  const showNewBridgeOnTrack =
+    clearing && (!sailUpgrade || sailUpgrade.phase === "dock");
 
   const isHurt = landing || sailDamagedFlash;
   const isHappy = !isHurt && (clearing || sailHappyFlash);
@@ -857,23 +1064,11 @@ function SailBridgeTrack({
 
   const segCount = Math.max(1, goal);
   const currentIdx = Math.min(cleared, segCount - 1);
-
-  // 왼쪽 선착장(14%, 3%) → 오른쪽 모래사장 부두 앞(69%, 29%) 일직선 사선 배치
-  const startLeft = 14;
-  const endLeft = 69;
-  const startBottom = 3;
-  const endBottom = 29;
-  const segWidthPct = Math.min(24, Math.max(15, 92 / segCount + 2.2));
-
-  const getSegPos = (i: number) => {
-    const t = segCount === 1 ? 0.5 : i / (segCount - 1);
-    return {
-      leftPct: startLeft + t * (endLeft - startLeft),
-      bottomPct: startBottom + t * (endBottom - startBottom),
-    };
-  };
-
+  const segWidthPct = getSailBridgeSegWidth(segCount);
   const currentStageIndex = STAGES.indexOf(stage);
+  const upgradePopScale = sailUpgrade
+    ? Math.min(2.7, Math.max(2.1, 54 / sailUpgrade.segWidthPct))
+    : 2.4;
 
   return (
     <div className="pointer-events-none absolute inset-0 z-[25]">
@@ -994,7 +1189,9 @@ function SailBridgeTrack({
         const isBuilt = i < cleared || arriving;
         const isCurrent = !arriving && i === currentIdx && cleared < goal;
         const earned = clearedItems[i];
-        const { leftPct, bottomPct } = getSegPos(i);
+        const { leftPct, bottomPct } = getSailBridgeSegPos(i, segCount);
+        const isJustDocked =
+          isCurrent && sailUpgrade?.phase === "dock" && sailUpgrade.segIndex === i;
 
         let bridgeImg: string | null = null;
         if (isBuilt) {
@@ -1003,31 +1200,35 @@ function SailBridgeTrack({
           if (isHurt) {
             bridgeImg = "/bridge-damaged-gap.png";
           } else if (stage === "place") {
-            bridgeImg = clearing ? "/bridge-foundation-place.png" : null;
+            bridgeImg = showNewBridgeOnTrack ? "/bridge-foundation-place.png" : null;
           } else if (stage === "speak") {
-            bridgeImg = clearing ? "/bridge-deck-speak.png" : "/bridge-foundation-place.png";
+            bridgeImg = showNewBridgeOnTrack
+              ? "/bridge-deck-speak.png"
+              : "/bridge-foundation-place.png";
           } else {
-            bridgeImg = clearing ? "/bridge-complete-hint.png" : "/bridge-deck-speak.png";
+            bridgeImg = showNewBridgeOnTrack
+              ? "/bridge-complete-hint.png"
+              : "/bridge-deck-speak.png";
           }
         }
 
         const segKey = isBuilt
           ? `built-${i}`
           : isCurrent
-            ? `cur-${i}-${stage}-${bridgeImg ?? "empty"}-${clearing}-${isHurt}`
+            ? `cur-${i}-${stage}-${bridgeImg ?? "empty"}-${showNewBridgeOnTrack}-${isHurt}`
             : `plan-${i}`;
 
         const badgeText = isHurt
           ? "파손!"
           : stage === "place"
-            ? clearing
+            ? showNewBridgeOnTrack
               ? "기초 ✓"
               : `1/3 (${slotFilledCount}/${slotTotal})`
             : stage === "speak"
-              ? clearing
+              ? showNewBridgeOnTrack
                 ? "보강 ✓"
                 : "2/3"
-              : clearing
+              : showNewBridgeOnTrack
                 ? "완공 ✓"
                 : "3/3";
 
@@ -1039,13 +1240,40 @@ function SailBridgeTrack({
               bottom: `${bottomPct}%`,
               width: `${segWidthPct}%`,
               transform: "translateX(-50%)",
-              zIndex: 3 + (segCount - i),
+              zIndex: isJustDocked ? 28 : 3 + (segCount - i),
             }}
             className={cn(
               "absolute flex flex-col items-center justify-end",
-              bridgeImg && !isHurt && "sail-plank-drop",
+              bridgeImg && !isHurt && !isJustDocked && "sail-plank-drop",
             )}
           >
+            {/* 합체 순간 황금 고리 & 별 튀김 */}
+            {isJustDocked ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="sail-dock-ring pointer-events-none absolute top-1/2 left-1/2 z-0 size-16 -translate-x-1/2 -translate-y-1/2 rounded-full border-4 border-amber-300 bg-amber-200/30"
+                />
+                <img
+                  src="/prop-star.png"
+                  alt=""
+                  className="sail-dock-sparkle-l pointer-events-none absolute -top-2 left-1/4 z-30 h-5 w-5 object-contain"
+                />
+                <img
+                  src="/prop-star.png"
+                  alt=""
+                  className="sail-dock-sparkle-r pointer-events-none absolute -top-2 right-1/4 z-30 h-5 w-5 object-contain"
+                />
+                <span className="sail-pop-cheer pointer-events-none absolute -top-5 z-40 whitespace-nowrap rounded-full border-2 border-amber-400 bg-white/95 px-2 py-0.5 text-[10px] font-black text-amber-950 shadow-md">
+                  {sailUpgrade.stepNum === 1
+                    ? "기초 UP!"
+                    : sailUpgrade.stepNum === 2
+                      ? "보강 UP!"
+                      : "완공! ✨"}
+                </span>
+              </>
+            ) : null}
+
             {isBuilt && earned ? (
               <button
                 type="button"
@@ -1070,11 +1298,12 @@ function SailBridgeTrack({
                 src={bridgeImg}
                 alt={isHurt ? "파손된 다리 구간" : `건설 중인 다리 ${i + 1}`}
                 className={cn(
-                  "w-full object-contain drop-shadow-sm transition-all duration-300",
+                  "relative z-10 w-full object-contain drop-shadow-sm transition-all duration-300",
                   isHurt && "animate-shake",
-                  isCurrent && clearing && "brightness-110",
+                  isJustDocked && "sail-dock-land brightness-125 drop-shadow-[0_0_14px_rgba(251,191,36,0.95)]",
+                  !isJustDocked && isCurrent && clearing && "brightness-110",
                 )}
-                style={{ transform: "rotate(11deg)" }}
+                style={isJustDocked ? undefined : { transform: "rotate(11deg)" }}
               />
             ) : (
               <div
@@ -1106,11 +1335,11 @@ function SailBridgeTrack({
                   isHurt
                     ? "border-rose-600 bg-rose-100 text-rose-900"
                     : stage === "place"
-                      ? clearing
+                      ? showNewBridgeOnTrack
                         ? "border-emerald-600 bg-emerald-100 text-emerald-950"
                         : "border-amber-600 bg-amber-100 text-amber-950"
                       : stage === "speak"
-                        ? clearing
+                        ? showNewBridgeOnTrack
                           ? "border-emerald-600 bg-emerald-100 text-emerald-950"
                           : "border-sky-600 bg-sky-100 text-sky-950"
                         : "border-emerald-600 bg-emerald-100 text-emerald-950",
@@ -1274,6 +1503,139 @@ function SailBridgeTrack({
           </div>
         </div>
       )}
+
+      {/* 다리 업그레이드 중앙 "뿅!" 팝업 → 실제 다리 자리로 날아가 합체 */}
+      {sailUpgrade && sailUpgrade.phase !== "dock" ? (
+        <div key={sailUpgrade.key} className="pointer-events-none absolute inset-0 z-[36]">
+          {/* 배경 살짝 어둡게 (날아갈 땐 자연스럽게 걷힘) */}
+          <div
+            className={cn(
+              "absolute inset-0 bg-sky-950/42 backdrop-blur-[1px] transition-opacity duration-300",
+              sailUpgrade.phase === "pop" ? "opacity-100" : "opacity-0",
+            )}
+          />
+
+          {/* 중앙 후광 & 별빛 */}
+          <div
+            className={cn(
+              "absolute left-1/2 flex -translate-x-1/2 flex-col items-center transition-opacity duration-200",
+              sailUpgrade.phase === "pop" ? "opacity-100" : "opacity-0",
+            )}
+            style={{ bottom: "30%" }}
+          >
+            <div
+              aria-hidden="true"
+              className="sail-sunburst-spin size-52 rounded-full opacity-70"
+              style={{
+                background:
+                  "repeating-conic-gradient(from 0deg, rgba(254,240,138,0.65) 0deg 15deg, transparent 15deg 30deg)",
+                maskImage: "radial-gradient(circle, black 18%, transparent 72%)",
+                WebkitMaskImage: "radial-gradient(circle, black 18%, transparent 72%)",
+              }}
+            />
+          </div>
+
+          {/* 상단 제목 배지 */}
+          <div
+            className={cn(
+              "absolute inset-x-3 flex flex-col items-center gap-1 transition-all duration-200",
+              sailUpgrade.phase === "pop" ? "sail-upgrade-badge opacity-100" : "scale-75 opacity-0",
+            )}
+            style={{ top: "14%" }}
+          >
+            <div
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full border-2 border-white px-4 py-1 text-sm font-black shadow-lg",
+                sailUpgrade.stepNum === 1
+                  ? "bg-amber-400 text-amber-950"
+                  : sailUpgrade.stepNum === 2
+                    ? "bg-sky-400 text-sky-950"
+                    : "bg-emerald-400 text-emerald-950",
+              )}
+            >
+              <img src="/prop-star.png" alt="" className="size-4 object-contain" />
+              <span>{sailUpgrade.title}</span>
+            </div>
+            <p className="rounded-full bg-white/92 px-3 py-0.5 text-[11px] font-extrabold text-sky-950 shadow-sm">
+              {sailUpgrade.subtitle}
+            </p>
+          </div>
+
+          {/* 중앙 → 실제 다리 자리로 날아가는 본체 이미지 */}
+          <div
+            className="absolute"
+            style={{
+              left: sailUpgrade.phase === "fly" ? `${sailUpgrade.targetLeftPct}%` : "50%",
+              bottom: sailUpgrade.phase === "fly" ? `${sailUpgrade.targetBottomPct}%` : "42%",
+              width: `${sailUpgrade.segWidthPct}%`,
+              transformOrigin: "center bottom",
+              transform:
+                sailUpgrade.phase === "fly"
+                  ? "translateX(-50%) scale(1) rotate(11deg)"
+                  : `translateX(-50%) scale(${upgradePopScale}) rotate(0deg)`,
+              transition:
+                sailUpgrade.phase === "fly"
+                  ? "left 420ms cubic-bezier(0.32, 0.05, 0.25, 1), bottom 420ms cubic-bezier(0.32, 0.05, 0.25, 1), transform 420ms cubic-bezier(0.32, 0.05, 0.25, 1)"
+                  : "none",
+            }}
+          >
+            <div className={cn("relative w-full", sailUpgrade.phase === "pop" && "sail-upgrade-pop")}>
+              <img
+                src={sailUpgrade.imgSrc}
+                alt={sailUpgrade.title}
+                className="w-full object-contain drop-shadow-[0_6px_16px_rgba(2,24,68,0.55)]"
+              />
+              {sailUpgrade.phase === "pop" ? (
+                <>
+                  <img
+                    src="/prop-star.png"
+                    alt=""
+                    className="absolute -top-2 -left-1.5 h-3.5 w-3.5 animate-bounce object-contain"
+                  />
+                  <img
+                    src="/prop-star.png"
+                    alt=""
+                    className="absolute -top-1.5 -right-1.5 h-3.5 w-3.5 animate-ping object-contain"
+                  />
+                </>
+              ) : null}
+            </div>
+          </div>
+
+          {/* 하단 3단계 진행 점 */}
+          <div
+            className={cn(
+              "absolute inset-x-0 flex justify-center transition-opacity duration-200",
+              sailUpgrade.phase === "pop" ? "opacity-100" : "opacity-0",
+            )}
+            style={{ bottom: "22%" }}
+          >
+            <div className="flex items-center gap-1.5 rounded-full border border-white/75 bg-sky-950/75 px-3 py-1 text-[10px] font-black text-white shadow-md backdrop-blur-xs">
+              {stageSteps.map((s, idx) => {
+                const done = idx + 1 <= sailUpgrade.stepNum;
+                const active = idx + 1 === sailUpgrade.stepNum;
+                return (
+                  <span key={s.id} className="inline-flex items-center gap-1">
+                    <span
+                      className={cn(
+                        "rounded-full px-2 py-0.5 leading-none transition-transform",
+                        active
+                          ? "scale-110 bg-amber-400 text-amber-950 shadow-xs"
+                          : done
+                            ? "bg-emerald-400 text-emerald-950"
+                            : "bg-white/20 text-white/70",
+                      )}
+                    >
+                      {done ? "✓" : idx + 1} {s.label}
+                    </span>
+                    {idx < 2 ? <span className="text-white/50">→</span> : null}
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -1363,6 +1725,7 @@ export function Game({
   const [sailHappyFlash, setSailHappyFlash] = useState(false);
   const [sailHappyTick, setSailHappyTick] = useState(0);
   const [sailArrived, setSailArrived] = useState(false);
+  const [sailUpgrade, setSailUpgrade] = useState<SailUpgradeData | null>(null);
 
   // Speaking state
   const [tapRound, setTapRound] = useState(false);
@@ -1406,6 +1769,8 @@ export function Game({
   const ttsGuardRef = useRef(false);
   const micResumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sailHappyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sailUpgradeTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const sailUpgradeKeyRef = useRef(0);
   const autoSpokenRoundRef = useRef(-1);
 
   const tappedMic = useRef(false);
@@ -1451,6 +1816,88 @@ export function Game({
     setSailHappyFlash(false);
   }, []);
 
+  const clearSailUpgrade = useCallback(() => {
+    sailUpgradeTimersRef.current.forEach(clearTimeout);
+    sailUpgradeTimersRef.current = [];
+    setSailUpgrade(null);
+  }, []);
+
+  const triggerSailUpgrade = useCallback(
+    (st: Stage) => {
+      if (theme !== "sail") return;
+      clearSailUpgrade();
+
+      const goalNow = Math.max(1, live.current.goal);
+      const clearedNow = live.current.cleared;
+      const segIndex = Math.min(clearedNow, goalNow - 1);
+      const { leftPct, bottomPct } = getSailBridgeSegPos(segIndex, goalNow);
+      const segWidthPct = getSailBridgeSegWidth(goalNow);
+      const upgradeKey = ++sailUpgradeKeyRef.current;
+
+      const meta: {
+        imgSrc: string;
+        title: string;
+        subtitle: string;
+        stepNum: 1 | 2 | 3;
+      } =
+        st === "place"
+          ? {
+              imgSrc: "/bridge-foundation-place.png",
+              title: "1단계 기초 설치!",
+              subtitle: "든든한 다리 기둥이 놓여요",
+              stepNum: 1,
+            }
+          : st === "speak"
+            ? {
+                imgSrc: "/bridge-deck-speak.png",
+                title: "2단계 데크 보강!",
+                subtitle: "파도에도 훨씬 튼튼해져요!",
+                stepNum: 2,
+              }
+            : {
+                imgSrc: "/bridge-complete-hint.png",
+                title: "3단계 랜턴 다리 완공!",
+                subtitle:
+                  clearedNow + 1 >= goalNow
+                    ? "드디어 등대 섬으로 출발해요!"
+                    : `${clearedNow + 1}/${goalNow}번째 다리 완성!`,
+                stepNum: 3,
+              };
+
+      setSailUpgrade({
+        key: upgradeKey,
+        stage: st,
+        segIndex,
+        imgSrc: meta.imgSrc,
+        title: meta.title,
+        subtitle: meta.subtitle,
+        stepNum: meta.stepNum,
+        targetLeftPct: leftPct,
+        targetBottomPct: bottomPct,
+        segWidthPct,
+        phase: "pop",
+      });
+
+      const flyTimer = setTimeout(() => {
+        if (!alive.current) return;
+        setSailUpgrade((prev) =>
+          prev && prev.key === upgradeKey ? { ...prev, phase: "fly" } : prev,
+        );
+      }, SAIL_UPGRADE_FLY_MS);
+
+      const dockTimer = setTimeout(() => {
+        if (!alive.current) return;
+        playSailBridgeDockSfx(st);
+        setSailUpgrade((prev) =>
+          prev && prev.key === upgradeKey ? { ...prev, phase: "dock" } : prev,
+        );
+      }, SAIL_UPGRADE_DOCK_MS);
+
+      sailUpgradeTimersRef.current.push(flyTimer, dockTimer);
+    },
+    [theme, clearSailUpgrade],
+  );
+
   const triggerSailHappy = useCallback(() => {
     if (theme !== "sail") return;
     if (sailHappyTimerRef.current !== null) {
@@ -1468,6 +1915,7 @@ export function Game({
   useEffect(() => {
     if (prevThemeRef.current !== theme) {
       prevThemeRef.current = theme;
+      clearSailUpgrade();
       if (theme === "sail") {
         setSailRunKey((k) => k + 1);
         setSailIntroStep("drift");
@@ -1475,36 +1923,22 @@ export function Game({
         setSailIntroStep("done");
       }
     }
-  }, [theme]);
+  }, [theme, clearSailUpgrade]);
 
-  // 토끼 항해 이미지 사전 로딩 (표정 전환 시 깜빡임·사라짐 방지)
+  // 토끼 항해 이미지 사전 로딩 + 디코딩 (배경 지연 및 표정 전환 깜빡임 방지)
   useEffect(() => {
     if (theme !== "sail" || typeof window === "undefined") return;
-    const urls = [
-      "/raft-empty.png",
-      "/rabbit-panic.png",
-      "/rabbit-relieved.png",
-      "/rabbit-worry.png",
-      "/rabbit-cheer.png",
-      "/rabbit-correct.png",
-      "/rabbit-oops.png",
-      "/rabbit-walk.png",
-      "/rabbit-star.png",
-      "/rabbit-think.png",
-      "/rabbit-idle.png",
-      "/bridge-foundation-place.png",
-      "/bridge-deck-speak.png",
-      "/bridge-complete-hint.png",
-      "/bridge-damaged-gap.png",
-    ];
-    urls.forEach((src) => {
+    SAIL_PRELOAD_URLS.forEach((src) => {
+      if (sailImageCache.has(src)) return;
       const img = new Image();
+      img.decoding = "async";
       img.src = src;
+      sailImageCache.set(src, img);
+      img.decode?.().catch(() => {});
     });
   }, [theme]);
 
   // 토끼 항해 인트로 시퀀스: ① 표류(drift) → ② 선착장 안도(relieved) → ③ 다리 없음 걱정·플레이 시작(worry) → done
-  // sailRunKey를 의존성에 포함해 재시작/새 5문장 도전 시마다 항상 처음부터 다시 표류
   useEffect(() => {
     if (theme !== "sail") {
       setSailIntroStep("done");
@@ -1566,7 +2000,10 @@ export function Game({
       voiceUnlocked.current = true;
       unlockVoice();
     }
-  }, []);
+    if (theme === "sail") {
+      getSailAudioCtx();
+    }
+  }, [theme]);
 
   useEffect(() => {
     if (
@@ -1619,6 +2056,7 @@ export function Game({
       setFreezeLeft(freezeRemainingRef.current);
       resetAttackVisual();
       clearSailHappy();
+      clearSailUpgrade();
       setSailArrived(false);
       setSailDamagedFlash(false);
 
@@ -1665,7 +2103,7 @@ export function Game({
       );
       setPhaseNow("playing");
     },
-    [level, theme, resetAttackVisual, clearSailHappy, setPhaseNow],
+    [level, theme, resetAttackVisual, clearSailHappy, clearSailUpgrade, setPhaseNow],
   );
 
   const spawn = useCallback(() => {
@@ -1683,6 +2121,7 @@ export function Game({
     timers.current = [];
     clearMicResumeTimer();
     clearSailHappy();
+    clearSailUpgrade();
     ttsGuardRef.current = false;
     ttsCountRef.current = 0;
     setTtsPlaying(false);
@@ -1716,7 +2155,7 @@ export function Game({
     setMissedSentences([]);
     setBonusToast(null);
     spawn();
-  }, [effectiveGoal, theme, spawn, clearMicResumeTimer, clearSailHappy]);
+  }, [effectiveGoal, theme, spawn, clearMicResumeTimer, clearSailHappy, clearSailUpgrade]);
 
   const startRetryMissed = () => {
     if (missedSentences.length === 0) {
@@ -1728,6 +2167,7 @@ export function Game({
     timers.current = [];
     clearMicResumeTimer();
     clearSailHappy();
+    clearSailUpgrade();
     ttsGuardRef.current = false;
     ttsCountRef.current = 0;
     setTtsPlaying(false);
@@ -1771,6 +2211,7 @@ export function Game({
     listenerRef.current?.stop();
     listenerRef.current = null;
     clearSailHappy();
+    clearSailUpgrade();
 
     if (isUpgradedTheme(theme)) {
       playThemeSfx(theme, "hit");
@@ -1864,6 +2305,7 @@ export function Game({
 
     if (newCleared >= live.current.goal) {
       playTone("clear");
+      clearSailUpgrade();
       if (theme === "sail") {
         resetAttackVisual();
         clearSailHappy();
@@ -1915,7 +2357,10 @@ export function Game({
     listenerRef.current?.stop();
     listenerRef.current = null;
     setSailDamagedFlash(false);
-    if (theme === "sail") setSailHappyTick((n) => n + 1);
+    if (theme === "sail") {
+      setSailHappyTick((n) => n + 1);
+      triggerSailUpgrade(st);
+    }
     setPhaseNow("clearing");
     const finalPass = st === "hint" && live.current.cleared + 1 >= live.current.goal;
     setCoachMsg(
@@ -1943,13 +2388,28 @@ export function Game({
             : "보강 완료! 이제 힌트 보고 완공해요!"
           : "나이스! 원어민 발음도 귀로 한 번 익혀요",
     );
-    if (isUpgradedTheme(theme)) playThemeSfx(theme, "clear");
-    else playTone("correct", live.current.combo);
+    if (theme === "sail") {
+      playSailBridgeUpgradeSfx(st);
+    } else if (isUpgradedTheme(theme)) {
+      playThemeSfx(theme, "clear");
+    } else {
+      playTone("correct", live.current.combo);
+    }
 
     if (typeof navigator !== "undefined") navigator.vibrate?.([30, 40, 60]);
-    const shown = new Promise<void>((resolve) => later(resolve, 1020));
+    const shown = new Promise<void>((resolve) =>
+      later(resolve, theme === "sail" ? SAIL_UPGRADE_HOLD_MS : 1020),
+    );
+    const ttsDelay =
+      theme === "sail"
+        ? st === "hint"
+          ? 680
+          : 540
+        : st === "place"
+          ? 100
+          : 320;
     void Promise.all([
-      sayWithDuck(fullSentence(r.sentence), { stage: st, delayMs: st === "place" ? 100 : 320 }),
+      sayWithDuck(fullSentence(r.sentence), { stage: st, delayMs: ttsDelay }),
       shown,
     ]).then(() => {
       if (!alive.current || live.current.round !== r) return;
@@ -2184,11 +2644,12 @@ export function Game({
       alive.current = false;
       clearMicResumeTimer();
       clearSailHappy();
+      clearSailUpgrade();
       listenerRef.current?.stop();
       stopVoice();
       stopBgm();
     };
-  }, [clearMicResumeTimer, clearSailHappy]);
+  }, [clearMicResumeTimer, clearSailHappy, clearSailUpgrade]);
 
   useEffect(() => {
     if (
@@ -2306,6 +2767,7 @@ export function Game({
   const landing = phase === "landing";
   const arriving = phase === "arriving";
   const isFinalClear = clearing && stage === "hint" && cleared + 1 >= activeGoal;
+  const isSailDockThud = theme === "sail" && sailUpgrade?.phase === "dock";
   const showLabels = labelled || clearing || landing || arriving;
   const hints = round && stage === "hint" ? hintSlots(round.slots) : [];
   const nextEmpty = placed.indexOf(null);
@@ -2322,7 +2784,7 @@ export function Game({
   const modalThemes = THEME_LIST.filter((t) => t.audience === modalGroup);
 
   const comicCallout = isUpgradedTheme(theme)
-    ? clearing
+    ? clearing && theme !== "sail"
       ? getThemeComicCallout(theme, "clear", isFinalClear)
       : landing
         ? getThemeComicCallout(theme, "hit")
@@ -2413,6 +2875,46 @@ export function Game({
           65%  { transform: scale(1.08) translateY(-2px); opacity: 1; }
           100% { transform: scale(1) translateY(0px); opacity: 1; }
         }
+        @keyframes sail-upgrade-pop {
+          0%   { transform: scale(0.28) translateY(18px); opacity: 0; }
+          55%  { transform: scale(1.12) translateY(-4px); opacity: 1; }
+          80%  { transform: scale(0.96) translateY(2px); opacity: 1; }
+          100% { transform: scale(1) translateY(0px); opacity: 1; }
+        }
+        @keyframes sail-upgrade-badge {
+          0%   { transform: scale(0.55) translateY(-12px); opacity: 0; }
+          65%  { transform: scale(1.06) translateY(2px); opacity: 1; }
+          100% { transform: scale(1) translateY(0px); opacity: 1; }
+        }
+        @keyframes sail-sunburst-spin {
+          0%   { transform: rotate(0deg); }
+          100% { transform: rotate(360deg); }
+        }
+        @keyframes sail-dock-land {
+          0%   { transform: rotate(11deg) scale(1.24, 0.80); }
+          55%  { transform: rotate(11deg) scale(0.94, 1.08); }
+          100% { transform: rotate(11deg) scale(1, 1); }
+        }
+        @keyframes sail-dock-ring {
+          0%   { transform: translate(-50%, -50%) scale(0.35); opacity: 0.95; }
+          100% { transform: translate(-50%, -50%) scale(1.85); opacity: 0; }
+        }
+        @keyframes sail-dock-sparkle-l {
+          0%   { transform: translate(0px, 0px) scale(0.5) rotate(0deg); opacity: 0; }
+          25%  { opacity: 1; }
+          100% { transform: translate(-24px, -26px) scale(1.15) rotate(-40deg); opacity: 0; }
+        }
+        @keyframes sail-dock-sparkle-r {
+          0%   { transform: translate(0px, 0px) scale(0.5) rotate(0deg); opacity: 0; }
+          25%  { opacity: 1; }
+          100% { transform: translate(24px, -26px) scale(1.15) rotate(40deg); opacity: 0; }
+        }
+        @keyframes sail-dock-thud {
+          0%   { transform: translateY(0px); }
+          30%  { transform: translateY(3px); }
+          65%  { transform: translateY(-1.5px); }
+          100% { transform: translateY(0px); }
+        }
         .animate-wave-slide { animation: wave-slide 1.5s ease-in-out infinite; }
         .animate-danger-jiggle { animation: danger-jiggle 0.28s ease-in-out infinite; }
         .sail-raft-drift { animation: sail-raft-drift 2.4s ease-in-out forwards; }
@@ -2425,11 +2927,21 @@ export function Game({
         .sail-rabbit-run { animation: sail-rabbit-run 1.45s linear forwards; }
         .sail-rabbit-hop { animation: sail-rabbit-hop 0.85s ease-in-out infinite; }
         .sail-pop-cheer { animation: sail-pop-cheer 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+        .sail-upgrade-pop { animation: sail-upgrade-pop 0.44s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+        .sail-upgrade-badge { animation: sail-upgrade-badge 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+        .sail-sunburst-spin { animation: sail-sunburst-spin 6s linear infinite; }
+        .sail-dock-land { animation: sail-dock-land 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+        .sail-dock-ring { animation: sail-dock-ring 0.48s ease-out forwards; }
+        .sail-dock-sparkle-l { animation: sail-dock-sparkle-l 0.56s ease-out forwards; }
+        .sail-dock-sparkle-r { animation: sail-dock-sparkle-r 0.56s ease-out forwards; }
+        .sail-dock-thud { animation: sail-dock-thud 0.24s ease-out; }
         @media (prefers-reduced-motion: reduce) {
           .animate-float-gentle, .animate-wave-slide, .animate-danger-jiggle,
           .sail-raft-drift, .sail-raft-bob, .sail-panic-shake, .sail-hop-in,
           .sail-rabbit-bounce-a, .sail-rabbit-bounce-b, .sail-plank-drop, .sail-rabbit-run,
-          .sail-rabbit-hop, .sail-pop-cheer {
+          .sail-rabbit-hop, .sail-pop-cheer, .sail-upgrade-pop, .sail-upgrade-badge,
+          .sail-sunburst-spin, .sail-dock-land, .sail-dock-ring,
+          .sail-dock-sparkle-l, .sail-dock-sparkle-r, .sail-dock-thud {
             animation: none !important;
           }
         }
@@ -2610,10 +3122,23 @@ export function Game({
         className={cn(
           "relative mx-2 mb-[max(0.5rem,env(safe-area-inset-bottom))] flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border-2 transition-colors",
           landing && "ts-shake",
+          isSailDockThud && "sail-dock-thud",
           isDanger || hearts <= 1 ? "border-destructive" : isDarkTheme ? "border-indigo-500/70" : "border-indigo-200/80",
         )}
         style={stageBgStyle}
       >
+        {/* 토끼 항해 바다 배경: CSS background 대신 <img>로 즉시 로딩 */}
+        {theme === "sail" ? (
+          <img
+            src="/sail-bg.png"
+            alt=""
+            aria-hidden="true"
+            loading="eager"
+            decoding="sync"
+            className="pointer-events-none absolute inset-0 z-0 h-full w-full object-cover object-center"
+          />
+        ) : null}
+
         {/* 0.2초 번쩍임 플래시 & 만화 의성어 팝업 */}
         {comicCallout ? (
           <>
@@ -2659,7 +3184,7 @@ export function Game({
           />
         ) : null}
 
-        <div className="relative flex min-h-0 flex-1">
+        <div className="relative z-10 flex min-h-0 flex-1">
           {/* 왼쪽 메인 아레나 */}
           <div ref={arenaRef} className="relative min-h-0 flex-1 overflow-hidden">
             {theme === "arcade" ? (
@@ -2858,6 +3383,7 @@ export function Game({
                 sailHappyFlash={sailHappyFlash}
                 sailHappyTick={sailHappyTick}
                 sailArrived={sailArrived}
+                sailUpgrade={sailUpgrade}
                 onReplay={(text, idx) => {
                   replayAudio(text, 0.94);
                   setCoachMsg(`다리 #${idx + 1}: ${text}`);
@@ -3193,9 +3719,12 @@ export function Game({
           style={
             theme === "sail"
               ? {
-                  backgroundImage: "url('/sail-arrival.png')",
-                  backgroundSize: "cover",
-                  backgroundPosition: "center",
+                  backgroundColor: "#38bdf8",
+                  backgroundImage:
+                    "url('/sail-arrival.png'), linear-gradient(180deg, #bae6fd 0%, #38bdf8 55%, #0284c7 100%)",
+                  backgroundSize: "cover, cover",
+                  backgroundPosition: "center, center",
+                  backgroundRepeat: "no-repeat, no-repeat",
                 }
               : undefined
           }
