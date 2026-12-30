@@ -504,39 +504,39 @@ const SAIL_ROW_LAYOUT = {
   },
 } as const;
 
-// Clean ocean dual-wave palette: deepens as time runs low while staying translucent
+// Deeper ocean dual-wave palette for stronger urgency while keeping background visible (no gray seam)
 const SAIL_WAVE_PALETTES = [
   {
-    foam: "rgba(255,255,255,0.82)",
-    crest: "rgba(14,116,184,0.24)",
-    backWave: "rgba(125,211,252,0.28)",
-    bodyEnd: "rgba(7,65,130,0.36)",
-    rollDur: "5.2s",
-    backRollDur: "7.4s",
-  },
-  {
     foam: "rgba(255,255,255,0.88)",
-    crest: "rgba(12,102,174,0.32)",
-    backWave: "rgba(125,211,252,0.34)",
-    bodyEnd: "rgba(8,52,118,0.44)",
-    rollDur: "3.8s",
-    backRollDur: "5.6s",
+    crest: "rgba(14,96,172,0.34)",
+    backWave: "rgba(56,189,248,0.32)",
+    bodyEnd: "rgba(8,56,120,0.48)",
+    rollDur: "4.6s",
+    backRollDur: "6.8s",
   },
   {
-    foam: "rgba(255,255,255,0.93)",
-    crest: "rgba(10,82,160,0.40)",
+    foam: "rgba(255,255,255,0.92)",
+    crest: "rgba(12,68,148,0.48)",
     backWave: "rgba(96,165,250,0.36)",
-    bodyEnd: "rgba(6,38,102,0.52)",
-    rollDur: "2.6s",
-    backRollDur: "4.0s",
+    bodyEnd: "rgba(7,38,104,0.62)",
+    rollDur: "3.2s",
+    backRollDur: "4.8s",
   },
   {
-    foam: "rgba(255,255,255,0.98)",
-    crest: "rgba(29,78,152,0.48)",
-    backWave: "rgba(147,197,253,0.42)",
-    bodyEnd: "rgba(10,32,92,0.60)",
-    rollDur: "1.7s",
-    backRollDur: "2.8s",
+    foam: "rgba(255,255,255,0.96)",
+    crest: "rgba(15,42,118,0.62)",
+    backWave: "rgba(59,130,246,0.38)",
+    bodyEnd: "rgba(8,22,74,0.74)",
+    rollDur: "2.2s",
+    backRollDur: "3.4s",
+  },
+  {
+    foam: "rgba(255,255,255,1)",
+    crest: "rgba(10,20,76,0.74)",
+    backWave: "rgba(99,102,241,0.42)",
+    bodyEnd: "rgba(4,10,48,0.84)",
+    rollDur: "1.4s",
+    backRollDur: "2.2s",
   },
 ] as const;
 
@@ -1092,7 +1092,7 @@ function getPlankSrc(text: string, index: number): string {
   return "/plank-long.png";
 }
 
-/** Speak & Sail track: drift intro -> relieved on pier -> worried wait -> bounce on hits -> center upgrade pop over island bg -> fly & dock -> scurry across finished bridge to island */
+/** Speak & Sail track: drift intro -> relieved on pier -> worried wait -> bounce on hits -> floating bridge upgrade over live scene -> fly & dock -> scurry across finished bridge to island */
 function SailBridgeTrack({
   stage,
   phase,
@@ -1141,6 +1141,7 @@ function SailBridgeTrack({
   const landing = phase === "landing";
   const arriving = phase === "arriving";
   const isFinalClearing = clearing && stage === "hint" && cleared + 1 >= goal;
+  const hideDuringUpgradePop = Boolean(sailUpgrade && sailUpgrade.phase !== "dock");
   const showNewBridgeOnTrack =
     clearing && (!sailUpgrade || sailUpgrade.phase === "dock");
 
@@ -1184,11 +1185,11 @@ function SailBridgeTrack({
 
   return (
     <div className="pointer-events-none absolute inset-0 z-[25]">
-      {/* Top sky HUD (temporarily hidden during upgrade pop to prevent overlap) */}
+      {/* Top sky HUD (temporarily hidden during upgrade pop to prevent text overlap) */}
       <div
         className={cn(
           "absolute inset-x-2 top-1.5 z-40 flex flex-col items-center gap-1 transition-opacity duration-150",
-          sailUpgrade && sailUpgrade.phase !== "dock" && "opacity-0",
+          hideDuringUpgradePop && "opacity-0",
         )}
       >
         <div className="flex flex-wrap items-center justify-center gap-1.5 rounded-full border border-white/75 bg-sky-950/55 px-2.5 py-0.5 text-[10px] font-extrabold text-white shadow-sm backdrop-blur-xs">
@@ -1242,11 +1243,15 @@ function SailBridgeTrack({
                   ? "Phew! Safe on the pier!"
                   : isHurt
                     ? "Oops! Bridge cracked! Try again!"
-                    : voice
-                      ? stage === "speak"
-                        ? "Speak to reinforce the deck!"
-                        : "Speak to finish the lantern bridge!"
-                      : "Build the sentence to place the base!"}
+                    : stage === "place"
+                      ? "Arrange the words to match the meaning!"
+                      : stage === "speak"
+                        ? voice
+                          ? "Use the words on the planks to say the sentence!"
+                          : "Use the words on the planks to build the sentence!"
+                        : voice
+                          ? "Use the hint words to say the full sentence!"
+                          : "Use the hint words to finish the sentence!"}
             </span>
           </div>
         ) : null}
@@ -1447,7 +1452,7 @@ function SailBridgeTrack({
               />
             ) : null}
 
-            {isCurrent && !isDrifting && !isRelieved ? (
+            {isCurrent && !isDrifting && !isRelieved && !hideDuringUpgradePop ? (
               <span
                 className={cn(
                   "pointer-events-none absolute -bottom-1 z-30 rounded-full border px-1.5 py-0 text-[9px] leading-tight font-black whitespace-nowrap shadow-xs",
@@ -1568,7 +1573,7 @@ function SailBridgeTrack({
             transform: "translateX(-50%)",
           }}
         >
-          {isHappy ? (
+          {hideDuringUpgradePop ? null : isHappy ? (
             <>
               <div
                 key={`bubble-${sailHappyTick}-${clearing}`}
@@ -1623,21 +1628,10 @@ function SailBridgeTrack({
         </div>
       )}
 
-      {/* Center bridge-upgrade pop-up -> flies to its bridge slot and docks */}
+      {/* Center bridge-upgrade pop-up floating directly over the live scene -> flies to its slot and docks */}
       {sailUpgrade && sailUpgrade.phase !== "dock" ? (
         <div key={sailUpgrade.key} className="pointer-events-none absolute inset-0 z-[45]">
-          {/* Clean island background during pop, fades out smoothly on fly */}
-          <img
-            src="/sail-bg.png"
-            alt=""
-            aria-hidden="true"
-            className={cn(
-              "absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-300",
-              sailUpgrade.phase === "pop" ? "opacity-100" : "opacity-0",
-            )}
-          />
-
-          {/* Center sunburst glow */}
+          {/* Soft sunburst glow directly behind the floating bridge (live scene stays visible) */}
           <div
             className={cn(
               "absolute left-1/2 flex -translate-x-1/2 flex-col items-center transition-opacity duration-200",
@@ -1647,7 +1641,7 @@ function SailBridgeTrack({
           >
             <div
               aria-hidden="true"
-              className="sail-sunburst-spin size-52 rounded-full opacity-70"
+              className="sail-sunburst-spin size-52 rounded-full opacity-55"
               style={{
                 background:
                   "repeating-conic-gradient(from 0deg, rgba(254,240,138,0.65) 0deg 15deg, transparent 15deg 30deg)",
@@ -1705,7 +1699,7 @@ function SailBridgeTrack({
               <img
                 src={sailUpgrade.imgSrc}
                 alt={sailUpgrade.title}
-                className="w-full object-contain drop-shadow-[0_6px_16px_rgba(2,24,68,0.55)]"
+                className="w-full object-contain drop-shadow-[0_10px_24px_rgba(2,24,68,0.68)]"
               />
               {sailUpgrade.phase === "pop" ? (
                 <>
@@ -2134,7 +2128,7 @@ export function Game({
       return () => clearTimeout(t);
     }
     if (sailIntroStep === "worry") {
-      setCoachMsg("Oh no, no bridge! Build sentences to reach the island!");
+      setCoachMsg("Oh no, no bridge! Arrange the words to match the meaning!");
       const t = setTimeout(() => {
         if (alive.current) setSailIntroStep("done");
       }, SAIL_WORRY_MS);
@@ -2277,14 +2271,14 @@ export function Game({
                         : theme === "boss"
                           ? "Step 1! Build your combo before the boss attacks!"
                           : theme === "sail"
-                            ? "Step 1! Build the sentence to place the base!"
+                            ? "Step 1! Arrange the words to match the meaning!"
                             : "Step 1! Connect the chunks in order!"
           : st === "speak"
             ? theme === "sail"
-              ? "Step 2! Speak to reinforce the deck!"
+              ? "Step 2! Use the words on the planks to say the sentence!"
               : "Step 2! Say it out loud with confidence!"
             : theme === "sail"
-              ? "Final Step 3! Speak to finish the lantern bridge!"
+              ? "Step 3! Use the hint words to say the full sentence!"
               : "Final Step 3! Say it smoothly using only the hints!",
       );
       setPhaseNow("playing");
@@ -2570,8 +2564,8 @@ export function Game({
                     : `${themeMeta.rewardEmoji} Nailed it! Saved to your rewards!`
         : theme === "sail"
           ? st === "place"
-            ? "Base installed! Now speak to boost the deck!"
-            : "Deck boosted! Use the hints to finish!"
+            ? "Base set! Next: use the planks to say it out loud!"
+            : "Deck boosted! Next: use the hints to say the full sentence!"
           : "Nice! Listen once to the natural pronunciation too.",
     );
     if (theme === "sail") {
@@ -3018,6 +3012,8 @@ export function Game({
   const arriving = phase === "arriving";
   const isFinalClear = clearing && stage === "hint" && cleared + 1 >= activeGoal;
   const isSailDockThud = theme === "sail" && sailUpgrade?.phase === "dock";
+  const hideSailPlanksForUpgrade =
+    theme === "sail" && Boolean(sailUpgrade && sailUpgrade.phase !== "dock");
   const showLabels = labelled || clearing || landing || arriving;
   const hints = round && stage === "hint" ? hintSlots(round.slots) : [];
   const nextEmpty = placed.indexOf(null);
@@ -3515,7 +3511,8 @@ export function Game({
                 theme === "sail"
                   ? cn("absolute inset-x-0 z-[24] justify-center pt-0", sailRowLayout.wrapClass)
                   : "relative z-10 justify-center gap-x-2 gap-y-3 px-2.5 pt-3.5",
-                (phase === "paused" || arriving) && "invisible pointer-events-none",
+                (phase === "paused" || arriving || hideSailPlanksForUpgrade) &&
+                  "invisible pointer-events-none",
                 introBlocked && "opacity-55 pointer-events-none",
               )}
             >
@@ -3868,7 +3865,7 @@ export function Game({
                 </span>
               ) : phase === "settling" ? null : labelled && activeSlot ? (
                 <span className={ROLE_TEXT[activeSlot.role]}>
-                  Find {ROLE_LABEL_EN[activeSlot.role]} — {ROLE_HINT_EN[activeSlot.role]}
+                  Match the meaning · Find {ROLE_LABEL_EN[activeSlot.role]} — {ROLE_HINT_EN[activeSlot.role]}
                 </span>
               ) : voice && phase === "playing" ? (
                 <span className="inline-flex max-w-full items-center gap-1 text-primary">
@@ -3879,15 +3876,29 @@ export function Game({
                       : heard
                         ? `“${heard}”`
                         : hasUpgradePrompt
-                          ? "Say the upgraded sentence for this question!"
+                          ? theme === "sail"
+                            ? stage === "speak"
+                              ? "Use the words on the planks to say the upgraded sentence!"
+                              : "Use the hint words to say the upgraded sentence!"
+                            : "Say the upgraded sentence for this question!"
                           : stage === "speak"
-                            ? "Look at the prompt above and say it out loud!"
-                            : "Use the hints and say the full sentence!"}
+                            ? theme === "sail"
+                              ? "Use the words on the planks to say the sentence!"
+                              : "Look at the prompt above and say it out loud!"
+                            : theme === "sail"
+                              ? "Use the hint words to say the full sentence!"
+                              : "Use the hints and say the full sentence!"}
                   </span>
                 </span>
               ) : activeSlot ? (
                 <span className="text-muted-foreground">
-                  Tap chunk #{nextEmpty + 1}
+                  {stage === "place"
+                    ? `Match the meaning · Tap chunk #${nextEmpty + 1}`
+                    : theme === "sail"
+                      ? stage === "speak"
+                        ? `Use the planks · Tap chunk #${nextEmpty + 1}`
+                        : `Use the hints · Tap chunk #${nextEmpty + 1}`
+                      : `Tap chunk #${nextEmpty + 1}`}
                   <span className="hidden sm:inline"> (Keys 1–{round.tiles.length})</span>
                   {stage !== "place" && (micBlocked || !canHear) ? " · Mic off" : ""}
                 </span>
@@ -3958,8 +3969,12 @@ export function Game({
               </p>
               <p className="text-sm text-muted-foreground">
                 {stage === "speak"
-                  ? "The mic opens after the question plays. Earphones help accuracy!"
-                  : "Hints only! Say the full sentence to reveal the hidden chunks."}
+                  ? theme === "sail"
+                    ? "Use the words on the planks to say the full sentence! (Earphones help accuracy.)"
+                    : "The mic opens after the question plays. Earphones help accuracy!"
+                  : theme === "sail"
+                    ? "Use the hint words to say the full sentence and reveal the hidden chunks!"
+                    : "Hints only! Say the full sentence to reveal the hidden chunks."}
               </p>
               <button
                 type="button"
