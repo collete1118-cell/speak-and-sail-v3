@@ -354,17 +354,19 @@ const SAIL_RELIEVED_MS = 1400;
 const SAIL_WORRY_MS = 1750;
 
 // 확장자(.webp/.png)가 달라도 자동으로 찾아 보여 주는 후보 목록
+
+// 토끼 항해 이미지 (.png 기준, 누락 시 기존 대체 이미지로 자동 폴백)
 const SAIL_SPRITE_CANDIDATES = {
-  raftEmpty: ["/raft-empty.webp", "/raft-empty.png"],
-  raftDriftFallback: ["/raft-empty.webp", "/raft-empty.png", "/rabbit-raft.png"],
-  panic: ["/rabbit-panic.webp", "/rabbit-panic.png", "/rabbit-oops.png", "/rabbit-think.png"],
-  relieved: ["/rabbit-relieved.webp", "/rabbit-relieved.png", "/rabbit-idle.png"],
-  worry: ["/rabbit-worry.webp", "/rabbit-worry.png", "/rabbit-think.png", "/rabbit-idle.png"],
-  cheer: ["/rabbit-cheer.png", "/rabbit-cheer.webp", "/rabbit-idle.png"],
-  correct: ["/rabbit-correct.png", "/rabbit-correct.webp", "/rabbit-cheer.png", "/rabbit-idle.png"],
-  oops: ["/rabbit-oops.png", "/rabbit-oops.webp", "/rabbit-think.png", "/rabbit-idle.png"],
-  star: ["/rabbit-star.png", "/rabbit-star.webp", "/rabbit-cheer.png", "/rabbit-idle.png"],
-  walk: ["/rabbit-walk.png", "/rabbit-walk.webp", "/rabbit-idle.png"],
+  raftEmpty: ["/raft-empty.png"],
+  raftDriftFallback: ["/raft-empty.png", "/rabbit-raft.png"],
+  panic: ["/rabbit-panic.png", "/rabbit-oops.png", "/rabbit-think.png"],
+  relieved: ["/rabbit-relieved.png", "/rabbit-idle.png"],
+  worry: ["/rabbit-worry.png", "/rabbit-think.png", "/rabbit-idle.png"],
+  cheer: ["/rabbit-cheer.png", "/rabbit-idle.png"],
+  correct: ["/rabbit-correct.png", "/rabbit-cheer.png", "/rabbit-idle.png"],
+  oops: ["/rabbit-oops.png", "/rabbit-think.png", "/rabbit-idle.png"],
+  star: ["/rabbit-star.png", "/rabbit-cheer.png", "/rabbit-idle.png"],
+  walk: ["/rabbit-walk.png", "/rabbit-idle.png"],
 } as const;
 
 const SAIL_WAVE_PALETTES = [
@@ -1479,10 +1481,10 @@ export function Game({
   useEffect(() => {
     if (theme !== "sail" || typeof window === "undefined") return;
     const urls = [
-      "/raft-empty.webp",
-      "/rabbit-panic.webp",
-      "/rabbit-relieved.webp",
-      "/rabbit-worry.webp",
+      "/raft-empty.png",
+      "/rabbit-panic.png",
+      "/rabbit-relieved.png",
+      "/rabbit-worry.png",
       "/rabbit-cheer.png",
       "/rabbit-correct.png",
       "/rabbit-oops.png",
