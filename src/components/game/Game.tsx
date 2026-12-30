@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 import {
   ExternalLink,
   Flame,
@@ -271,6 +271,7 @@ type Phase =
   | "over";
 
 type SailIntroStep = "drift" | "relieved" | "worry" | "done";
+type DockMood = "worry" | "relieved" | "oops" | "cheer" | "correct" | "star";
 
 interface ClearedItem {
   text: string;
@@ -352,13 +353,50 @@ const SAIL_DRIFT_MS = 2600;
 const SAIL_RELIEVED_MS = 1400;
 const SAIL_WORRY_MS = 1750;
 
-// 이번에 올리시는 4개 이미지 파일명 (확장자를 .png로 바꾸셨다면 여기만 수정)
-const SAIL_ASSETS = {
-  raftEmpty: "/raft-empty.webp",
-  rabbitPanic: "/rabbit-panic.webp",
-  rabbitRelieved: "/rabbit-relieved.webp",
-  rabbitWorry: "/rabbit-worry.webp",
+// 확장자(.webp/.png)가 달라도 자동으로 찾아 보여 주는 후보 목록
+const SAIL_SPRITE_CANDIDATES = {
+  raftEmpty: ["/raft-empty.webp", "/raft-empty.png"],
+  raftDriftFallback: ["/raft-empty.webp", "/raft-empty.png", "/rabbit-raft.png"],
+  panic: ["/rabbit-panic.webp", "/rabbit-panic.png", "/rabbit-oops.png", "/rabbit-think.png"],
+  relieved: ["/rabbit-relieved.webp", "/rabbit-relieved.png", "/rabbit-idle.png"],
+  worry: ["/rabbit-worry.webp", "/rabbit-worry.png", "/rabbit-think.png", "/rabbit-idle.png"],
+  cheer: ["/rabbit-cheer.png", "/rabbit-cheer.webp", "/rabbit-idle.png"],
+  correct: ["/rabbit-correct.png", "/rabbit-correct.webp", "/rabbit-cheer.png", "/rabbit-idle.png"],
+  oops: ["/rabbit-oops.png", "/rabbit-oops.webp", "/rabbit-think.png", "/rabbit-idle.png"],
+  star: ["/rabbit-star.png", "/rabbit-star.webp", "/rabbit-cheer.png", "/rabbit-idle.png"],
+  walk: ["/rabbit-walk.png", "/rabbit-walk.webp", "/rabbit-idle.png"],
 } as const;
+
+const SAIL_WAVE_PALETTES = [
+  {
+    foam: "rgba(224,242,254,0.88)",
+    crest: "rgba(15,58,138,0.88)",
+    body: "linear-gradient(180deg, rgba(15,58,138,0.78) 0%, rgba(10,34,92,0.90) 100%)",
+    glow: "0 -3px 12px rgba(12,42,110,0.48)",
+    animDur: "1.6s",
+  },
+  {
+    foam: "rgba(240,249,255,0.92)",
+    crest: "rgba(12,42,110,0.94)",
+    body: "linear-gradient(180deg, rgba(12,42,110,0.86) 0%, rgba(7,24,72,0.94) 100%)",
+    glow: "0 -4px 16px rgba(10,28,82,0.58)",
+    animDur: "1.15s",
+  },
+  {
+    foam: "rgba(255,255,255,0.96)",
+    crest: "rgba(10,26,84,0.97)",
+    body: "linear-gradient(180deg, rgba(10,26,84,0.92) 0%, rgba(5,14,52,0.97) 100%)",
+    glow: "0 -6px 20px rgba(6,18,64,0.74)",
+    animDur: "0.85s",
+  },
+  {
+    foam: "rgba(255,255,255,0.99)",
+    crest: "rgba(6,15,58,0.99)",
+    body: "linear-gradient(180deg, rgba(6,15,58,0.96) 0%, rgba(2,6,28,0.99) 100%)",
+    glow: "0 -8px 26px rgba(2,8,36,0.88)",
+    animDur: "0.55s",
+  },
+] as const;
 
 const slotOfTile = (tileId: string) => Number(tileId.slice(tileId.lastIndexOf("-") + 1));
 
@@ -420,46 +458,112 @@ export function CarrieAvatar({
   );
 }
 
+/** 파일 로딩 실패 시 다음 확장자·대체 이미지로 넘어가는 안정화 이미지 컴포넌트 */
+function SailFallbackImg({
+  candidates,
+  alt,
+  className,
+  style,
+  onResolveSrc,
+  hideOnAllFail = false,
+  fallbackEmoji,
+}: {
+  candidates: readonly string[];
+  alt: string;
+  className?: string;
+  style?: CSSProperties;
+  onResolveSrc?: (src: string | null) => void;
+  hideOnAllFail?: boolean;
+  fallbackEmoji?: string;
+}) {
+  const [idx, setIdx] = useState(0);
+  const currentSrc = idx < candidates.length ? (candidates[idx] ?? null) : null;
+
+  if (!currentSrc) {
+    if (hideOnAllFail) return null;
+    return (
+      <span
+        aria-label={alt}
+        className={cn("inline-flex items-center justify-center text-4xl drop-shadow-sm", className)}
+        style={style}
+      >
+        {fallbackEmoji ?? "🐰"}
+      </span>
+    );
+  }
+
+  return (
+    <img
+      src={currentSrc}
+      alt={alt}
+      className={className}
+      style={style}
+      onLoad={() => onResolveSrc?.(currentSrc)}
+      onError={() => {
+        const next = idx + 1;
+        setIdx(next);
+        if (next >= candidates.length) onResolveSrc?.(null);
+      }}
+    />
+  );
+}
+
 /** 나머지 테마용 하단 공격 연출 */
 function AttackVisual({
   theme,
+  mood = 0,
   danger,
   hit,
 }: {
   theme: GameTheme;
+  mood?: StageMood;
   danger: boolean;
   hit: boolean;
 }) {
   if (theme === "sail") {
+    const level = Math.min(3, Math.max(0, hit ? 3 : mood)) as 0 | 1 | 2 | 3;
+    const wavePalette = SAIL_WAVE_PALETTES[level];
+
     return (
-      <div className="relative h-full w-full overflow-visible">
+      <div className="relative flex h-full w-full flex-col overflow-visible">
         <img
           src="/prop-barrel.png"
           alt=""
-          className="animate-wave-slide pointer-events-none absolute -top-4 left-3 h-6 w-6 object-contain opacity-80"
+          className="animate-wave-slide pointer-events-none absolute -top-5 left-3 z-10 h-6 w-6 object-contain opacity-90"
         />
         <img
           src="/prop-buoy.png"
           alt=""
-          className="animate-wave-slide pointer-events-none absolute -top-5 right-3 h-6 w-6 object-contain opacity-85"
+          className="animate-wave-slide pointer-events-none absolute -top-6 right-3 z-10 h-6 w-6 object-contain opacity-95"
         />
         {hit ? (
           <img
             src="/water-splash.png"
             alt=""
-            className="pointer-events-none absolute -top-14 left-1/2 h-16 w-auto -translate-x-1/2 object-contain drop-shadow-sm"
+            className="pointer-events-none absolute -top-14 left-1/2 z-20 h-16 w-auto -translate-x-1/2 object-contain drop-shadow-sm"
           />
         ) : null}
-        <svg viewBox="0 0 400 20" preserveAspectRatio="none" className="animate-wave-slide block h-4 w-full shrink-0" aria-hidden="true">
-          <path d="M0,10 Q25,2 50,10 T100,10 T150,10 T200,10 T250,10 T300,10 T350,10 T400,10 L400,20 L0,20 Z" fill={danger || hit ? "rgba(255,255,255,0.82)" : "rgba(255,255,255,0.52)"} />
-          <path d="M0,14 Q25,8 50,14 T100,14 T150,14 T200,14 T250,14 T300,14 T350,14 T400,14 L400,20 L0,20 Z" fill={danger || hit ? "rgba(2,132,199,0.28)" : "rgba(14,165,233,0.14)"} />
+        <svg
+          viewBox="0 0 400 24"
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute inset-x-0 -top-4 block h-5 w-full shrink-0"
+          style={{ animation: `wave-slide ${wavePalette.animDur} ease-in-out infinite` }}
+          aria-hidden="true"
+        >
+          <path
+            d="M0,10 Q25,1 50,10 T100,10 T150,10 T200,10 T250,10 T300,10 T350,10 T400,10 L400,24 L0,24 Z"
+            fill={wavePalette.foam}
+          />
+          <path
+            d="M0,14 Q25,6 50,14 T100,14 T150,14 T200,14 T250,14 T300,14 T350,14 T400,14 L400,24 L0,24 Z"
+            fill={wavePalette.crest}
+          />
         </svg>
         <div
-          className="h-full w-full"
+          className="h-full w-full transition-colors duration-300"
           style={{
-            background: danger || hit
-              ? "linear-gradient(180deg, rgba(2,132,199,0.24) 0%, rgba(3,105,161,0.34) 100%)"
-              : "linear-gradient(180deg, rgba(14,165,233,0.10) 0%, rgba(2,132,199,0.20) 100%)",
+            background: wavePalette.body,
+            boxShadow: wavePalette.glow,
           }}
         />
       </div>
@@ -671,7 +775,7 @@ function getPlankSrc(text: string, index: number): string {
   return "/plank-long.png";
 }
 
-/** 토끼 항해(sail) 전용: 빈 뗏목+표류 토끼 인트로 → 선착장 안도 → 다리 없음 걱정 대기 → 맞출 때마다 방방 뛰기 → 성공 후 단계별 다리 건설 → 완공 시 일괄 달리기·착지 환호 */
+/** 토끼 항해(sail) 전용: 매 판 리셋되는 표류 뗏목 인트로 → 선착장 안도 → 걱정 대기 → 맞출 때마다 방방 뛰기 → 성공 후 단계별 다리 건설 → 완공 시 일괄 달리기·착지 환호 */
 function SailBridgeTrack({
   stage,
   phase,
@@ -683,6 +787,7 @@ function SailBridgeTrack({
   slotTotal,
   clearedItems,
   sailIntroStep,
+  sailRunKey,
   sailDamagedFlash,
   sailHappyFlash,
   sailHappyTick,
@@ -699,12 +804,20 @@ function SailBridgeTrack({
   slotTotal: number;
   clearedItems: ClearedItem[];
   sailIntroStep: SailIntroStep;
+  sailRunKey: number;
   sailDamagedFlash: boolean;
   sailHappyFlash: boolean;
   sailHappyTick: number;
   sailArrived: boolean;
   onReplay: (text: string, idx: number) => void;
 }) {
+  const [driftRaftSrc, setDriftRaftSrc] = useState<string | null>(null);
+  const raftAlreadyHasRabbit = driftRaftSrc === "/rabbit-raft.png";
+
+  useEffect(() => {
+    setDriftRaftSrc(null);
+  }, [sailRunKey]);
+
   const clearing = phase === "clearing";
   const landing = phase === "landing";
   const arriving = phase === "arriving";
@@ -716,25 +829,23 @@ function SailBridgeTrack({
   const isRelieved = sailIntroStep === "relieved" && !isHurt && !isHappy && !arriving;
   const isWorryIntro = sailIntroStep === "worry" && !isHurt && !isHappy && !arriving;
 
-  // 선착장 위 토끼 표정 결정
-  const rabbitSrc =
-    phase === "clear" || (arriving && sailArrived) || isFinalClearing
-      ? "/rabbit-star.png"
-      : arriving
-        ? "/rabbit-walk.png"
-        : isHurt
-          ? "/rabbit-oops.png"
-          : clearing && stage === "hint"
-            ? "/rabbit-cheer.png"
-            : clearing
-              ? "/rabbit-correct.png"
-              : sailHappyFlash
-                ? sailHappyTick % 2 === 0
-                  ? "/rabbit-cheer.png"
-                  : "/rabbit-correct.png"
-                : isRelieved
-                  ? SAIL_ASSETS.rabbitRelieved
-                  : SAIL_ASSETS.rabbitWorry;
+  // 선착장 위 토끼 표정 (6개 <img>를 모두 마운트해 두고 opacity만 전환해 깜빡임·사라짐 방지)
+  const dockMood: DockMood =
+    phase === "clear" || isFinalClearing
+      ? "star"
+      : isHurt
+        ? "oops"
+        : clearing && stage === "hint"
+          ? "cheer"
+          : clearing
+            ? "correct"
+            : sailHappyFlash
+              ? sailHappyTick % 2 === 0
+                ? "cheer"
+                : "correct"
+              : isRelieved
+                ? "relieved"
+                : "worry";
 
   const stageSteps: { id: Stage; label: string }[] = [
     { id: "place", label: "기초" },
@@ -764,9 +875,9 @@ function SailBridgeTrack({
 
   return (
     <div className="pointer-events-none absolute inset-0 z-[25]">
-      {/* 하늘 상단 HUD: 다리 진행도 + 1 기초 → 2 보강 → 3 완공 (성공한 단계만 체크 표시) */}
+      {/* 하늘 상단 HUD */}
       <div className="absolute inset-x-2 top-1.5 z-40 flex flex-col items-center gap-1">
-        <div className="flex flex-wrap items-center justify-center gap-1.5 rounded-full border border-white/75 bg-sky-950/50 px-2.5 py-0.5 text-[10px] font-extrabold text-white shadow-sm backdrop-blur-xs">
+        <div className="flex flex-wrap items-center justify-center gap-1.5 rounded-full border border-white/75 bg-sky-950/55 px-2.5 py-0.5 text-[10px] font-extrabold text-white shadow-sm backdrop-blur-xs">
           <span className="inline-flex items-center gap-1 text-amber-300">
             <img src="/prop-star.png" alt="" className="size-3.5 object-contain" />
             다리 {arriving || cleared >= goal ? `${goal}/${goal} 완공!` : `${cleared}/${goal} 완공`}
@@ -802,7 +913,7 @@ function SailBridgeTrack({
         </div>
 
         {phase === "playing" ? (
-          <div className="inline-flex items-center gap-1 rounded-full border border-amber-300/90 bg-white/90 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-950 shadow-xs">
+          <div className="inline-flex items-center gap-1 rounded-full border border-amber-300/90 bg-white/92 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-950 shadow-xs">
             <img
               src={voice ? "/icon-mic.png" : "/icon-tap-hand.png"}
               alt=""
@@ -825,19 +936,17 @@ function SailBridgeTrack({
         ) : null}
       </div>
 
-      {/* 선착장 옆에 정박된 빈 뗏목 (토끼가 내린 뒤에도 물 위에서 계속 살랑살랑 흔들림) */}
+      {/* 선착장 옆에 정박된 빈 뗏목 */}
       {!isDrifting ? (
         <div
           className="pointer-events-none absolute z-[10] w-[16%] max-w-[66px]"
           style={{ left: "6%", bottom: "14%", transform: "translateX(-50%)" }}
         >
-          <img
-            src={SAIL_ASSETS.raftEmpty}
+          <SailFallbackImg
+            candidates={SAIL_SPRITE_CANDIDATES.raftEmpty}
             alt="선착장 옆에 묶인 빈 뗏목"
             className="sail-raft-bob w-full object-contain drop-shadow-sm"
-            onError={(e) => {
-              e.currentTarget.style.display = "none";
-            }}
+            hideOnAllFail
           />
         </div>
       ) : null}
@@ -878,7 +987,7 @@ function SailBridgeTrack({
         />
       </div>
 
-      {/* 직선 사선으로 섬까지 이어지는 다리 N칸 (성공하기 전에는 미리 놓이지 않음) */}
+      {/* 직선 사선으로 섬까지 이어지는 다리 N칸 */}
       {Array.from({ length: segCount }, (_, i) => {
         const isBuilt = i < cleared || arriving;
         const isCurrent = !arriving && i === currentIdx && cleared < goal;
@@ -1012,40 +1121,40 @@ function SailBridgeTrack({
         );
       })}
 
-      {/* 토끼 레이어: ① 빈 뗏목 위 겁먹은 표류 토끼 → ② 선착장 안도 → ③ 다리 없음 걱정 대기 & 맞출 때마다 방방 뛰기 → ④ 완공 시 섬으로 일괄 달리기·착지 환호 */}
+      {/* 토끼 레이어 */}
       {isDrifting ? (
         <div
+          key={`drift-${sailRunKey}`}
           className="sail-raft-drift pointer-events-none absolute z-30 flex flex-col items-center"
-          style={{ left: "8%", bottom: "13%", transform: "translateX(-50%)" }}
+          style={{
+            left: "9%",
+            bottom: "12%",
+            transform: "translateX(-50%)",
+            transformOrigin: "center bottom",
+          }}
         >
           <div className="mb-0.5 whitespace-nowrap rounded-full border-2 border-rose-400 bg-white/95 px-2 py-0.5 text-[10px] font-black text-rose-700 shadow-md">
             살려주세요! 표류돼요! 😱
           </div>
-          <div className="relative h-28 w-28 shrink-0">
-            <img
-              src={SAIL_ASSETS.raftEmpty}
+          <div className="relative h-32 w-32 shrink-0">
+            <SailFallbackImg
+              candidates={SAIL_SPRITE_CANDIDATES.raftDriftFallback}
               alt="표류하는 나무 뗏목"
-              className="h-full w-full object-contain drop-shadow-md"
-              onError={(e) => {
-                const img = e.currentTarget;
-                if (img.dataset.fallback) return;
-                img.dataset.fallback = "1";
-                img.src = "/rabbit-raft.png";
-              }}
+              className="h-full w-full object-contain drop-shadow-[0_3px_8px_rgba(0,0,0,0.4)]"
+              onResolveSrc={(src) => setDriftRaftSrc(src)}
             />
-            <div
-              className="pointer-events-none absolute h-[58%] w-auto"
-              style={{ left: "63%", bottom: "30%", transform: "translateX(-50%)" }}
-            >
-              <img
-                src={SAIL_ASSETS.rabbitPanic}
-                alt="살려달라고 소리치는 토끼"
-                className="sail-panic-shake h-full w-auto object-contain drop-shadow-sm"
-                onError={(e) => {
-                  e.currentTarget.style.display = "none";
-                }}
-              />
-            </div>
+            {!raftAlreadyHasRabbit ? (
+              <div
+                className="pointer-events-none absolute z-10 flex h-[72%] w-[62%] items-end justify-center"
+                style={{ left: "60%", bottom: "27%", transform: "translateX(-50%)" }}
+              >
+                <SailFallbackImg
+                  candidates={SAIL_SPRITE_CANDIDATES.panic}
+                  alt="살려달라고 소리치는 토끼"
+                  className="sail-panic-shake h-full w-full object-contain object-bottom drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
+                />
+              </div>
+            ) : null}
           </div>
         </div>
       ) : arriving ? (
@@ -1081,18 +1190,31 @@ function SailBridgeTrack({
               />
             </>
           ) : null}
-          <img
-            src={sailArrived ? "/rabbit-star.png" : "/rabbit-walk.png"}
-            alt="등대 섬 도착 토끼"
-            className="h-16 w-auto object-contain drop-shadow-md"
-          />
+          <div className="relative h-20 w-16">
+            <SailFallbackImg
+              candidates={SAIL_SPRITE_CANDIDATES.walk}
+              alt={!sailArrived ? "다리를 달려가는 토끼" : ""}
+              className={cn(
+                "pointer-events-none absolute inset-0 h-full w-full object-contain object-bottom drop-shadow-[0_2px_6px_rgba(0,0,0,0.42)]",
+                sailArrived ? "opacity-0" : "opacity-100",
+              )}
+            />
+            <SailFallbackImg
+              candidates={SAIL_SPRITE_CANDIDATES.star}
+              alt={sailArrived ? "등대 섬 도착 토끼" : ""}
+              className={cn(
+                "pointer-events-none absolute inset-0 h-full w-full object-contain object-bottom drop-shadow-[0_2px_6px_rgba(0,0,0,0.42)]",
+                sailArrived ? "opacity-100" : "opacity-0",
+              )}
+            />
+          </div>
         </div>
       ) : (
         <div
           className="sail-hop-in pointer-events-none absolute z-30 flex flex-col items-center"
           style={{
             left: "10%",
-            bottom: "7%",
+            bottom: "6%",
             transform: "translateX(-50%)",
           }}
         >
@@ -1128,27 +1250,26 @@ function SailBridgeTrack({
             </div>
           ) : null}
 
-          <img
-            key={isHappy ? `happy-${sailHappyTick}-${clearing}-${stage}` : rabbitSrc}
-            src={rabbitSrc}
-            alt="선착장 위 토끼"
-            onError={(e) => {
-              const img = e.currentTarget;
-              if (rabbitSrc === SAIL_ASSETS.rabbitWorry && !img.dataset.worryFallback) {
-                img.dataset.worryFallback = "1";
-                img.src = "/rabbit-think.png";
-              } else if (rabbitSrc === SAIL_ASSETS.rabbitRelieved && !img.dataset.relievedFallback) {
-                img.dataset.relievedFallback = "1";
-                img.src = "/rabbit-idle.png";
-              }
-            }}
+          <div
             className={cn(
-              "relative z-10 h-16 w-auto object-contain drop-shadow-md transition-transform duration-200",
-              isHappy && "sail-rabbit-bounce",
+              "relative z-10 h-[5.5rem] w-[4.5rem] transition-transform duration-200",
               isHurt && "-rotate-6",
               !isHappy && !isHurt && !isRelieved && stageMood >= 2 && "animate-danger-jiggle",
+              isHappy && (sailHappyTick % 2 === 0 ? "sail-rabbit-bounce-a" : "sail-rabbit-bounce-b"),
             )}
-          />
+          >
+            {(["worry", "relieved", "oops", "cheer", "correct", "star"] as const).map((moodKey) => (
+              <SailFallbackImg
+                key={moodKey}
+                candidates={SAIL_SPRITE_CANDIDATES[moodKey]}
+                alt={moodKey === dockMood ? "선착장 위 토끼" : ""}
+                className={cn(
+                  "pointer-events-none absolute inset-0 h-full w-full object-contain object-bottom drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)] transition-opacity duration-100",
+                  moodKey === dockMood ? "opacity-100" : "opacity-0",
+                )}
+              />
+            ))}
+          </div>
         </div>
       )}
     </div>
@@ -1235,6 +1356,7 @@ export function Game({
   const [sailIntroStep, setSailIntroStep] = useState<SailIntroStep>(() =>
     theme === "sail" ? "drift" : "done",
   );
+  const [sailRunKey, setSailRunKey] = useState(0);
   const [sailDamagedFlash, setSailDamagedFlash] = useState(false);
   const [sailHappyFlash, setSailHappyFlash] = useState(false);
   const [sailHappyTick, setSailHappyTick] = useState(0);
@@ -1265,6 +1387,7 @@ export function Game({
   const gone = useRef(new Set<string>());
   const claimed = useRef(new Set<number>());
   const stageOf = useRef(new Map<string, Stage>());
+  const prevThemeRef = useRef(theme);
 
   const attackHeightRef = useRef(0);
   const initialDistRef = useRef(0);
@@ -1339,7 +1462,47 @@ export function Game({
     }, 850);
   }, [theme]);
 
+  // 다른 테마에서 토끼 항해로 전환 시에도 인트로 표류 새로 시작
+  useEffect(() => {
+    if (prevThemeRef.current !== theme) {
+      prevThemeRef.current = theme;
+      if (theme === "sail") {
+        setSailRunKey((k) => k + 1);
+        setSailIntroStep("drift");
+      } else {
+        setSailIntroStep("done");
+      }
+    }
+  }, [theme]);
+
+  // 토끼 항해 이미지 사전 로딩 (표정 전환 시 깜빡임·사라짐 방지)
+  useEffect(() => {
+    if (theme !== "sail" || typeof window === "undefined") return;
+    const urls = [
+      "/raft-empty.webp",
+      "/rabbit-panic.webp",
+      "/rabbit-relieved.webp",
+      "/rabbit-worry.webp",
+      "/rabbit-cheer.png",
+      "/rabbit-correct.png",
+      "/rabbit-oops.png",
+      "/rabbit-walk.png",
+      "/rabbit-star.png",
+      "/rabbit-think.png",
+      "/rabbit-idle.png",
+      "/bridge-foundation-place.png",
+      "/bridge-deck-speak.png",
+      "/bridge-complete-hint.png",
+      "/bridge-damaged-gap.png",
+    ];
+    urls.forEach((src) => {
+      const img = new Image();
+      img.src = src;
+    });
+  }, [theme]);
+
   // 토끼 항해 인트로 시퀀스: ① 표류(drift) → ② 선착장 안도(relieved) → ③ 다리 없음 걱정·플레이 시작(worry) → done
+  // sailRunKey를 의존성에 포함해 재시작/새 5문장 도전 시마다 항상 처음부터 다시 표류
   useEffect(() => {
     if (theme !== "sail") {
       setSailIntroStep("done");
@@ -1368,7 +1531,7 @@ export function Game({
       }, SAIL_WORRY_MS);
       return () => clearTimeout(t);
     }
-  }, [theme, sailIntroStep, phase]);
+  }, [theme, sailIntroStep, phase, sailRunKey]);
 
   const sayWithDuck = useCallback(
     async (text: string, options?: Parameters<typeof say>[1]) => {
@@ -1533,7 +1696,12 @@ export function Game({
     heartsLostRef.current = 0;
     freezeBonusRef.current = 0;
     freezeRemainingRef.current = 0;
-    setSailIntroStep(theme === "sail" ? "drift" : "done");
+    if (theme === "sail") {
+      setSailRunKey((k) => k + 1);
+      setSailIntroStep("drift");
+    } else {
+      setSailIntroStep("done");
+    }
     setSailDamagedFlash(false);
     setSailArrived(false);
     setActiveGoal(effectiveGoal);
@@ -1575,7 +1743,12 @@ export function Game({
     freezeBonusRef.current = 0;
     freezeRemainingRef.current = 0;
 
-    setSailIntroStep(theme === "sail" ? "drift" : "done");
+    if (theme === "sail") {
+      setSailRunKey((k) => k + 1);
+      setSailIntroStep("drift");
+    } else {
+      setSailIntroStep("done");
+    }
     setSailDamagedFlash(false);
     setSailArrived(false);
     setActiveGoal(retryPool.length);
@@ -1740,6 +1913,7 @@ export function Game({
     listenerRef.current?.stop();
     listenerRef.current = null;
     setSailDamagedFlash(false);
+    if (theme === "sail") setSailHappyTick((n) => n + 1);
     setPhaseNow("clearing");
     const finalPass = st === "hint" && live.current.cleared + 1 >= live.current.goal;
     setCoachMsg(
@@ -2174,11 +2348,11 @@ export function Game({
           75% { transform: translateX(2px); }
         }
         @keyframes sail-raft-drift {
-          0%   { left: 32%; bottom: 60%; transform: translateX(-50%) scale(0.55) rotate(-6deg); opacity: 1; }
-          22%  { left: 25%; bottom: 48%; transform: translateX(-50%) scale(0.70) rotate(5deg);  opacity: 1; }
-          48%  { left: 16%; bottom: 34%; transform: translateX(-50%) scale(0.84) rotate(-6deg); opacity: 1; }
-          76%  { left: 19%; bottom: 20%; transform: translateX(-50%) scale(0.86) rotate(4deg);  opacity: 1; }
-          100% { left: 8%;  bottom: 13%; transform: translateX(-50%) scale(0.66) rotate(0deg);  opacity: 1; }
+          0%   { left: 34%; bottom: 46%; transform: translateX(-50%) scale(0.66) rotate(-6deg); opacity: 1; }
+          24%  { left: 26%; bottom: 37%; transform: translateX(-50%) scale(0.76) rotate(5deg);  opacity: 1; }
+          52%  { left: 17%; bottom: 27%; transform: translateX(-50%) scale(0.88) rotate(-6deg); opacity: 1; }
+          78%  { left: 19%; bottom: 18%; transform: translateX(-50%) scale(0.92) rotate(4deg);  opacity: 1; }
+          100% { left: 9%;  bottom: 12%; transform: translateX(-50%) scale(0.80) rotate(0deg);  opacity: 1; }
         }
         @keyframes sail-raft-bob {
           0%, 100% { transform: translateY(0px) rotate(-2deg); }
@@ -2195,7 +2369,15 @@ export function Game({
           65%  { transform: translateX(-50%) translateY(2px) scale(1.06); opacity: 1; }
           100% { transform: translateX(-50%) translateY(0px) scale(1); opacity: 1; }
         }
-        @keyframes sail-rabbit-bounce {
+        @keyframes sail-rabbit-bounce-a {
+          0%   { transform: translateY(0px) scale(1, 1); }
+          20%  { transform: translateY(-20px) scale(0.92, 1.09); }
+          45%  { transform: translateY(0px) scale(1.10, 0.90); }
+          65%  { transform: translateY(-12px) scale(0.95, 1.06); }
+          85%  { transform: translateY(0px) scale(1.04, 0.96); }
+          100% { transform: translateY(0px) scale(1, 1); }
+        }
+        @keyframes sail-rabbit-bounce-b {
           0%   { transform: translateY(0px) scale(1, 1); }
           20%  { transform: translateY(-20px) scale(0.92, 1.09); }
           45%  { transform: translateY(0px) scale(1.10, 0.90); }
@@ -2209,7 +2391,7 @@ export function Game({
           100% { transform: translateX(-50%) translateY(0px) scale(1); opacity: 1; }
         }
         @keyframes sail-rabbit-run {
-          0%   { left: 10%; bottom: 7%;  transform: translateX(-50%) translateY(0px); }
+          0%   { left: 10%; bottom: 6%;  transform: translateX(-50%) translateY(0px); }
           14%  { left: 21%; bottom: 13%; transform: translateX(-50%) translateY(-9px); }
           28%  { left: 33%; bottom: 19%; transform: translateX(-50%) translateY(0px); }
           42%  { left: 46%; bottom: 25%; transform: translateX(-50%) translateY(-9px); }
@@ -2235,7 +2417,8 @@ export function Game({
         .sail-raft-bob { animation: sail-raft-bob 2.2s ease-in-out infinite; }
         .sail-panic-shake { animation: sail-panic-shake 0.35s ease-in-out infinite; }
         .sail-hop-in { animation: sail-hop-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-        .sail-rabbit-bounce { animation: sail-rabbit-bounce 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+        .sail-rabbit-bounce-a { animation: sail-rabbit-bounce-a 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+        .sail-rabbit-bounce-b { animation: sail-rabbit-bounce-b 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
         .sail-plank-drop { animation: sail-plank-drop 0.36s cubic-bezier(0.22, 1, 0.36, 1); }
         .sail-rabbit-run { animation: sail-rabbit-run 1.45s linear forwards; }
         .sail-rabbit-hop { animation: sail-rabbit-hop 0.85s ease-in-out infinite; }
@@ -2243,7 +2426,7 @@ export function Game({
         @media (prefers-reduced-motion: reduce) {
           .animate-float-gentle, .animate-wave-slide, .animate-danger-jiggle,
           .sail-raft-drift, .sail-raft-bob, .sail-panic-shake, .sail-hop-in,
-          .sail-rabbit-bounce, .sail-plank-drop, .sail-rabbit-run,
+          .sail-rabbit-bounce-a, .sail-rabbit-bounce-b, .sail-plank-drop, .sail-rabbit-run,
           .sail-rabbit-hop, .sail-pop-cheer {
             animation: none !important;
           }
@@ -2668,6 +2851,7 @@ export function Game({
                 slotTotal={slotTotal}
                 clearedItems={clearedList}
                 sailIntroStep={sailIntroStep}
+                sailRunKey={sailRunKey}
                 sailDamagedFlash={sailDamagedFlash}
                 sailHappyFlash={sailHappyFlash}
                 sailHappyTick={sailHappyTick}
@@ -2679,20 +2863,27 @@ export function Game({
               />
             ) : null}
 
-            {/* 하단 공격 레이어 */}
+            {/* 하단 공격 레이어 (토끼 항해 인트로·완공 달리기 중 숨김) */}
             <div
               ref={attackElRef}
               aria-hidden="true"
               className={cn(
-                "pointer-events-none absolute inset-x-0 bottom-0 z-20",
-                freezeLeft > 0 && "opacity-75 saturate-50",
+                "pointer-events-none absolute inset-x-0 bottom-0 z-20 transition-opacity duration-300",
+                theme === "sail" && (introBlocked || arriving)
+                  ? "opacity-0"
+                  : freezeLeft > 0 && "opacity-75 saturate-50",
               )}
               style={{ height: "0px" }}
             >
               {isUpgradedTheme(theme) ? (
                 <ThemeRisingHazard theme={theme} mood={stageMood} hit={landing} clearing={clearing} />
               ) : (
-                <AttackVisual theme={theme} danger={isDanger || isWarn} hit={landing} />
+                <AttackVisual
+                  theme={theme}
+                  mood={stageMood}
+                  danger={isDanger || isWarn}
+                  hit={landing}
+                />
               )}
             </div>
           </div>
