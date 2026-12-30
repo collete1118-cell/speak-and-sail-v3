@@ -1,4 +1,4 @@
-import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ExternalLink,
   Flame,
@@ -293,6 +293,9 @@ interface ClearedItem {
   easyAlt?: string;
 }
 
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
 const MAX_FAILS = 3;
 
 const ROLE_BG: Record<Role, string> = {
@@ -422,33 +425,55 @@ const SAIL_PRELOAD_URLS = [
 // 한 번 디코딩한 이미지를 유지해 재시작·표정 전환 시 깜빡임 방지
 const sailImageCache = new Map<string, HTMLImageElement>();
 
+// 토끼 항해 판자 줄 수(1단/2단/3단)별 자동 위치·크기 설정
+// pb를 pt보다 넉넉하게 둬서 나무 판자 입체 턱 위 정중앙에 글씨가 놓이게 조정
+const SAIL_ROW_LAYOUT = {
+  1: {
+    top: "31%",
+    wrapClass: "gap-x-2.5 gap-y-2.5 px-2.5",
+    tileClass: "min-h-14 px-5 pt-1.5 pb-4 text-[17px]",
+  },
+  2: {
+    top: "26%",
+    wrapClass: "gap-x-2 gap-y-2 px-2",
+    tileClass: "min-h-12 px-4 pt-1 pb-3.5 text-[15px]",
+  },
+  3: {
+    top: "22%",
+    wrapClass: "gap-x-1.5 gap-y-1.5 px-1.5",
+    tileClass: "min-h-10 px-3 pt-1 pb-3 text-[13px]",
+  },
+} as const;
+
+// 토끼 항해 파도: 시간이 지날수록 점점 진해지되(불투명도 0.16→0.42 / 0.28→0.58),
+// 끝까지 뒤 배경과 다리가 비쳐 보이도록 반투명 상태 유지
 const SAIL_WAVE_PALETTES = [
   {
-    foam: "rgba(224,242,254,0.88)",
-    crest: "rgba(15,58,138,0.88)",
-    body: "linear-gradient(180deg, rgba(15,58,138,0.78) 0%, rgba(10,34,92,0.90) 100%)",
-    glow: "0 -3px 12px rgba(12,42,110,0.48)",
+    foam: "rgba(224,242,254,0.80)",
+    crest: "rgba(15,58,138,0.34)",
+    body: "linear-gradient(180deg, rgba(15,58,138,0.16) 0%, rgba(10,34,92,0.28) 100%)",
+    glow: "0 -3px 10px rgba(12,42,110,0.20)",
     animDur: "1.6s",
   },
   {
-    foam: "rgba(240,249,255,0.92)",
-    crest: "rgba(12,42,110,0.94)",
-    body: "linear-gradient(180deg, rgba(12,42,110,0.86) 0%, rgba(7,24,72,0.94) 100%)",
-    glow: "0 -4px 16px rgba(10,28,82,0.58)",
+    foam: "rgba(240,249,255,0.86)",
+    crest: "rgba(12,42,110,0.42)",
+    body: "linear-gradient(180deg, rgba(12,42,110,0.24) 0%, rgba(7,24,72,0.38) 100%)",
+    glow: "0 -4px 12px rgba(10,28,82,0.26)",
     animDur: "1.15s",
   },
   {
-    foam: "rgba(255,255,255,0.96)",
-    crest: "rgba(10,26,84,0.97)",
-    body: "linear-gradient(180deg, rgba(10,26,84,0.92) 0%, rgba(5,14,52,0.97) 100%)",
-    glow: "0 -6px 20px rgba(6,18,64,0.74)",
+    foam: "rgba(255,255,255,0.92)",
+    crest: "rgba(10,26,84,0.52)",
+    body: "linear-gradient(180deg, rgba(10,26,84,0.32) 0%, rgba(5,14,52,0.48) 100%)",
+    glow: "0 -5px 14px rgba(6,18,64,0.32)",
     animDur: "0.85s",
   },
   {
-    foam: "rgba(255,255,255,0.99)",
-    crest: "rgba(6,15,58,0.99)",
-    body: "linear-gradient(180deg, rgba(6,15,58,0.96) 0%, rgba(2,6,28,0.99) 100%)",
-    glow: "0 -8px 26px rgba(2,8,36,0.88)",
+    foam: "rgba(255,255,255,0.96)",
+    crest: "rgba(6,15,58,0.62)",
+    body: "linear-gradient(180deg, rgba(6,15,58,0.42) 0%, rgba(2,6,28,0.58) 100%)",
+    glow: "0 -6px 16px rgba(2,8,36,0.38)",
     animDur: "0.55s",
   },
 ] as const;
@@ -527,7 +552,6 @@ function playSailWoodKnock(
   pitchFrom: number,
   gainPeak: number,
 ) {
-  // 짧은 필터 노이즈로 나무 부딪힘 질감 추가
   const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * 0.045));
   const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
   const data = buffer.getChannelData(0);
@@ -549,7 +573,6 @@ function playSailWoodKnock(
   noise.start(when);
   noise.stop(when + 0.06);
 
-  // 저음 바디 울림
   playSailNote(ctx, pitchFrom, when, 0.085, gainPeak, "triangle", pitchFrom * 0.48);
 }
 
@@ -1072,7 +1095,7 @@ function SailBridgeTrack({
 
   return (
     <div className="pointer-events-none absolute inset-0 z-[25]">
-      {/* 하늘 상단 HUD (팝업 중 잠시 숨김) */}
+      {/* 하늘 상단 HUD (업그레이드 팝업 중 잠시 숨겨 글씨 겹침 방지) */}
       <div
         className={cn(
           "absolute inset-x-2 top-1.5 z-40 flex flex-col items-center gap-1 transition-opacity duration-150",
@@ -1253,7 +1276,7 @@ function SailBridgeTrack({
             )}
           >
             {/* 합체 순간 황금 고리 & 별 튀김 */}
-            {isJustDocked ? (
+            {isJustDocked && sailUpgrade ? (
               <>
                 <span
                   aria-hidden="true"
@@ -1546,7 +1569,7 @@ function SailBridgeTrack({
               "absolute inset-x-3 flex flex-col items-center gap-1 transition-all duration-200",
               sailUpgrade.phase === "pop" ? "sail-upgrade-badge opacity-100" : "scale-75 opacity-0",
             )}
-            style={{ top: "12%" }}
+            style={{ top: "12px" }}
           >
             <div
               className={cn(
@@ -1613,7 +1636,7 @@ function SailBridgeTrack({
               "absolute inset-x-0 flex justify-center transition-opacity duration-200",
               sailUpgrade.phase === "pop" ? "opacity-100" : "opacity-0",
             )}
-            style={{ bottom: "8%" }}
+            style={{ bottom: "8px" }}
           >
             <div className="flex items-center gap-1.5 rounded-full border border-white/75 bg-sky-950/75 px-3 py-1 text-[10px] font-black text-white shadow-md backdrop-blur-xs">
               {stageSteps.map((s, idx) => {
@@ -1731,6 +1754,8 @@ export function Game({
   const [sailHappyTick, setSailHappyTick] = useState(0);
   const [sailArrived, setSailArrived] = useState(false);
   const [sailUpgrade, setSailUpgrade] = useState<SailUpgradeData | null>(null);
+  const [sailTier, setSailTier] = useState<1 | 2 | 3>(1);
+  const [sailArenaWidth, setSailArenaWidth] = useState(0);
 
   // Speaking state
   const [tapRound, setTapRound] = useState(false);
@@ -1748,6 +1773,7 @@ export function Game({
   const cleared = clearedList.length;
   const slotFilledCount = placed.filter((x) => x !== null).length;
   const slotTotal = round?.slots.length ?? 4;
+  const sailRowLayout = SAIL_ROW_LAYOUT[sailTier];
 
   const arenaRef = useRef<HTMLDivElement>(null);
   const tilesWrapRef = useRef<HTMLDivElement>(null);
@@ -1758,6 +1784,7 @@ export function Game({
   const claimed = useRef(new Set<number>());
   const stageOf = useRef(new Map<string, Stage>());
   const prevThemeRef = useRef(theme);
+  const sailMeasureKeyRef = useRef("");
 
   const attackHeightRef = useRef(0);
   const initialDistRef = useRef(0);
@@ -1826,6 +1853,46 @@ export function Game({
     sailUpgradeTimersRef.current = [];
     setSailUpgrade(null);
   }, []);
+
+  // 화면 가로폭이 바뀔 때(폰 회전·창 조절) 판자 줄 수 다시 계산
+  useEffect(() => {
+    if (theme !== "sail") return;
+    const el = arenaRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver((entries) => {
+      const w = Math.round(entries[0]?.contentRect.width ?? 0);
+      if (w > 0) {
+        setSailArenaWidth((prev) => (Math.abs(prev - w) >= 8 ? w : prev));
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [theme]);
+
+  // 실제 렌더된 줄 수(1/2/3단)를 측정해 큰 단계부터 한 방향으로만 맞춤(깜빡임·재정렬 방지)
+  useIsomorphicLayoutEffect(() => {
+    if (theme !== "sail" || !round) return;
+    const key = `${roundNo}-${Math.round(sailArenaWidth / 8)}`;
+    if (sailMeasureKeyRef.current !== key) {
+      sailMeasureKeyRef.current = key;
+      if (sailTier !== 1) {
+        setSailTier(1);
+        return;
+      }
+    }
+    const rowTops: number[] = [];
+    for (const tile of round.tiles) {
+      const el = tileEls.current.get(tile.id);
+      if (!el) continue;
+      const top = el.offsetTop;
+      if (!rowTops.some((y) => Math.abs(y - top) < 12)) {
+        rowTops.push(top);
+      }
+    }
+    if (rowTops.length > sailTier && sailTier < 3) {
+      setSailTier((prev) => (prev === 1 ? 2 : 3));
+    }
+  }, [theme, roundNo, round, sailTier, sailArenaWidth]);
 
   const triggerSailUpgrade = useCallback(
     (st: Stage) => {
@@ -3203,14 +3270,14 @@ export function Game({
               />
             ) : null}
 
-            {/* 단어 블록 (토끼 항해는 바다 수면 위, 인트로 표류·안도 중 잠시 터치 잠금) */}
+            {/* 단어 블록 (토끼 항해는 1/2/3단 자동 위치·간격 조절, 인트로 표류·안도 중 잠시 터치 잠금) */}
             <div
               ref={tilesWrapRef}
-              style={theme === "sail" ? { top: "39%" } : undefined}
+              style={theme === "sail" ? { top: sailRowLayout.top } : undefined}
               className={cn(
                 "z-10 flex w-full flex-wrap items-start transition-opacity duration-300",
                 theme === "sail"
-                  ? "absolute inset-x-0 justify-start gap-x-1.5 gap-y-2 pt-0 pl-2 pr-12 sm:justify-center"
+                  ? cn("absolute inset-x-0 justify-center pt-0", sailRowLayout.wrapClass)
                   : "relative justify-center gap-x-2 gap-y-3 px-2.5 pt-3.5",
                 (phase === "paused" || arriving) && "invisible pointer-events-none",
                 introBlocked && "opacity-55 pointer-events-none",
@@ -3310,7 +3377,10 @@ export function Game({
                                           : theme === "rocket"
                                             ? "border-2 border-amber-300/60 bg-slate-900/95 text-amber-100"
                                             : theme === "sail"
-                                              ? "min-h-12 border-0 bg-transparent px-4 py-2 text-[16px] text-amber-950 drop-shadow-sm active:translate-y-0.5"
+                                              ? cn(
+                                                  "border-0 bg-transparent text-amber-950 drop-shadow-sm active:translate-y-0.5",
+                                                  sailRowLayout.tileClass,
+                                                )
                                               : "block-3d bg-white text-slate-900 shadow-sm hover:brightness-[0.98] active:translate-y-0.5",
                           isLit && "block-3d border-primary bg-primary text-primary-foreground opacity-100",
                           shakeTile === tile.id && "animate-shake bg-destructive text-destructive-foreground",
@@ -3336,7 +3406,7 @@ export function Game({
                             className={cn(
                               "absolute hidden items-center justify-center rounded-full border font-bold shadow-xs sm:inline-flex",
                               theme === "sail"
-                                ? "-top-1 -left-1 size-4 border-amber-400/80 bg-amber-50/90 text-[9px] text-amber-900"
+                                ? "-top-1 -left-1 size-4.5 border-amber-400/80 bg-amber-50/95 text-[10px] text-amber-900"
                                 : "-top-2 -left-1.5 size-4.5 border-slate-300 bg-white text-[10px] text-slate-600",
                             )}
                           >
