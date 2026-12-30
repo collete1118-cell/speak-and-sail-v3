@@ -1072,8 +1072,13 @@ function SailBridgeTrack({
 
   return (
     <div className="pointer-events-none absolute inset-0 z-[25]">
-      {/* 하늘 상단 HUD */}
-      <div className="absolute inset-x-2 top-1.5 z-40 flex flex-col items-center gap-1">
+      {/* 하늘 상단 HUD (팝업 중 잠시 숨김) */}
+      <div
+        className={cn(
+          "absolute inset-x-2 top-1.5 z-40 flex flex-col items-center gap-1 transition-opacity duration-150",
+          sailUpgrade && sailUpgrade.phase !== "dock" && "opacity-0",
+        )}
+      >
         <div className="flex flex-wrap items-center justify-center gap-1.5 rounded-full border border-white/75 bg-sky-950/55 px-2.5 py-0.5 text-[10px] font-extrabold text-white shadow-sm backdrop-blur-xs">
           <span className="inline-flex items-center gap-1 text-amber-300">
             <img src="/prop-star.png" alt="" className="size-3.5 object-contain" />
@@ -1506,11 +1511,11 @@ function SailBridgeTrack({
 
       {/* 다리 업그레이드 중앙 "뿅!" 팝업 → 실제 다리 자리로 날아가 합체 */}
       {sailUpgrade && sailUpgrade.phase !== "dock" ? (
-        <div key={sailUpgrade.key} className="pointer-events-none absolute inset-0 z-[36]">
-          {/* 배경 살짝 어둡게 (날아갈 땐 자연스럽게 걷힘) */}
+        <div key={sailUpgrade.key} className="pointer-events-none absolute inset-0 z-[45]">
+          {/* 뒤 글씨가 안 비치게 배경을 충분히 어둡고 흐리게 처리 */}
           <div
             className={cn(
-              "absolute inset-0 bg-sky-950/42 backdrop-blur-[1px] transition-opacity duration-300",
+              "absolute inset-0 bg-sky-950/80 backdrop-blur-sm transition-opacity duration-300",
               sailUpgrade.phase === "pop" ? "opacity-100" : "opacity-0",
             )}
           />
@@ -1541,7 +1546,7 @@ function SailBridgeTrack({
               "absolute inset-x-3 flex flex-col items-center gap-1 transition-all duration-200",
               sailUpgrade.phase === "pop" ? "sail-upgrade-badge opacity-100" : "scale-75 opacity-0",
             )}
-            style={{ top: "38%" }}
+            style={{ top: "12%" }}
           >
             <div
               className={cn(
@@ -3305,7 +3310,7 @@ export function Game({
                                           : theme === "rocket"
                                             ? "border-2 border-amber-300/60 bg-slate-900/95 text-amber-100"
                                             : theme === "sail"
-                                              ? "min-h-8 border-0 bg-transparent px-3 py-1 text-[12px] text-amber-950 drop-shadow-sm active:translate-y-0.5"
+                                              ? "min-h-12 border-0 bg-transparent px-4 py-2 text-[16px] text-amber-950 drop-shadow-sm active:translate-y-0.5"
                                               : "block-3d bg-white text-slate-900 shadow-sm hover:brightness-[0.98] active:translate-y-0.5",
                           isLit && "block-3d border-primary bg-primary text-primary-foreground opacity-100",
                           shakeTile === tile.id && "animate-shake bg-destructive text-destructive-foreground",
