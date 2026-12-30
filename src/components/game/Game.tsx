@@ -1067,8 +1067,8 @@ function SailBridgeTrack({
   const segWidthPct = getSailBridgeSegWidth(segCount);
   const currentStageIndex = STAGES.indexOf(stage);
   const upgradePopScale = sailUpgrade
-    ? Math.min(2.7, Math.max(2.1, 54 / sailUpgrade.segWidthPct))
-    : 2.4;
+    ? Math.min(2.2, Math.max(1.7, 45 / sailUpgrade.segWidthPct))
+    : 2.0;
 
   return (
     <div className="pointer-events-none absolute inset-0 z-[25]">
@@ -1521,7 +1521,7 @@ function SailBridgeTrack({
               "absolute left-1/2 flex -translate-x-1/2 flex-col items-center transition-opacity duration-200",
               sailUpgrade.phase === "pop" ? "opacity-100" : "opacity-0",
             )}
-            style={{ bottom: "30%" }}
+            style={{ bottom: "14%" }}
           >
             <div
               aria-hidden="true"
@@ -1541,7 +1541,7 @@ function SailBridgeTrack({
               "absolute inset-x-3 flex flex-col items-center gap-1 transition-all duration-200",
               sailUpgrade.phase === "pop" ? "sail-upgrade-badge opacity-100" : "scale-75 opacity-0",
             )}
-            style={{ top: "14%" }}
+            style={{ top: "38%" }}
           >
             <div
               className={cn(
@@ -1566,7 +1566,7 @@ function SailBridgeTrack({
             className="absolute"
             style={{
               left: sailUpgrade.phase === "fly" ? `${sailUpgrade.targetLeftPct}%` : "50%",
-              bottom: sailUpgrade.phase === "fly" ? `${sailUpgrade.targetBottomPct}%` : "42%",
+              bottom: sailUpgrade.phase === "fly" ? `${sailUpgrade.targetBottomPct}%` : "16%",
               width: `${sailUpgrade.segWidthPct}%`,
               transformOrigin: "center bottom",
               transform:
@@ -1608,7 +1608,7 @@ function SailBridgeTrack({
               "absolute inset-x-0 flex justify-center transition-opacity duration-200",
               sailUpgrade.phase === "pop" ? "opacity-100" : "opacity-0",
             )}
-            style={{ bottom: "22%" }}
+            style={{ bottom: "8%" }}
           >
             <div className="flex items-center gap-1.5 rounded-full border border-white/75 bg-sky-950/75 px-3 py-1 text-[10px] font-black text-white shadow-md backdrop-blur-xs">
               {stageSteps.map((s, idx) => {
