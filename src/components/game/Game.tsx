@@ -271,6 +271,23 @@ type Phase =
 type SailIntroStep = "drift" | "relieved" | "worry" | "done";
 type DockMood = "worry" | "relieved" | "oops" | "cheer" | "correct" | "star";
 
+interface ActiveSlot {
+  role: Role;
+  text: string;
+  chunkIndex: number;
+}
+
+interface ActiveTile {
+  id: string;
+  text: string;
+  slotIndex: number;
+}
+
+interface WordRoundData {
+  slots: ActiveSlot[];
+  tiles: ActiveTile[];
+}
+
 interface SailUpgradeData {
   key: number;
   stage: Stage;
@@ -484,7 +501,7 @@ const SAIL_PRELOAD_URLS = [
 // Keep decoded images cached in memory to prevent flicker on mood swap or restart
 const sailImageCache = new Map<string, HTMLImageElement>();
 
-// Auto layout per plank row count (1 / 2 / 3 rows)
+// Auto layout per plank row count (1 / 2 / 3 / 4 rows for split-word tap mode)
 // Extra bottom padding centers text visually on the top face of the 3D wooden plank
 const SAIL_ROW_LAYOUT = {
   1: {
@@ -501,6 +518,11 @@ const SAIL_ROW_LAYOUT = {
     top: "22%",
     wrapClass: "gap-x-1.5 gap-y-1.5 px-1.5",
     tileClass: "min-h-10 px-3 pt-1 pb-3 text-[13px]",
+  },
+  4: {
+    top: "20%",
+    wrapClass: "gap-x-1 gap-y-1 px-1.5",
+    tileClass: "min-h-8 px-2.5 pt-0.5 pb-2.5 text-[12px]",
   },
 } as const;
 
@@ -541,6 +563,58 @@ const SAIL_WAVE_PALETTES = [
 ] as const;
 
 const slotOfTile = (tileId: string) => Number(tileId.slice(tileId.lastIndexOf("-") + 1));
+
+/** Split chunked round into individual word slots + shuffled word tiles for Stage 2/3 tap fallback */
+function buildWordRoundData(r: Round): WordRoundData {
+  const orderedChunks = r.slots.map((slot, chunkIndex) => {
+    const matchedTile = r.tiles.find((t) => slotOfTile(t.id) === chunkIndex);
+    return {
+      role: slot.role,
+      text: matchedTile?.text ?? "",
+      chunkIndex,
+    };
+  });
+
+  const wordSlots: ActiveSlot[] = [];
+  for (const chunk of orderedChunks) {
+    const words = chunk.text.trim().split(/\s+/).filter(Boolean);
+    for (const w of words) {
+      wordSlots.push({
+        role: chunk.role,
+        text: w,
+        chunkIndex: chunk.chunkIndex,
+      });
+    }
+  }
+
+  if (wordSlots.length === 0) {
+    const fallbackWords = fullSentence(r.sentence).trim().split(/\s+/).filter(Boolean);
+    fallbackWords.forEach((w, idx) => {
+      const clampedIdx = Math.min(idx, Math.max(0, r.slots.length - 1));
+      wordSlots.push({
+        role: r.slots[clampedIdx]?.role ?? "S",
+        text: w,
+        chunkIndex: clampedIdx,
+      });
+    });
+  }
+
+  const rawTiles: ActiveTile[] = wordSlots.map((ws, i) => ({
+    id: `w-${r.sentence.id}-${i}`,
+    text: ws.text,
+    slotIndex: i,
+  }));
+
+  let shuffled = shuffle(rawTiles);
+  if (
+    shuffled.length > 1 &&
+    shuffled.every((t, i) => t.text.toLowerCase() === (wordSlots[i]?.text.toLowerCase() ?? ""))
+  ) {
+    shuffled = [...shuffled.slice(1), shuffled[0]!];
+  }
+
+  return { slots: wordSlots, tiles: shuffled };
+}
 
 function getSailBridgeSegWidth(goal: number): number {
   const segCount = Math.max(1, goal);
@@ -1084,7 +1158,7 @@ function getStageBgStyle(theme: GameTheme) {
   }
 }
 
-/** Pick wooden plank sprite based on chunk text length */
+/** Pick wooden plank sprite based on text length */
 function getPlankSrc(text: string, index: number): string {
   const len = text.trim().length;
   if (len <= 5) return "/plank-short.png";
@@ -1100,6 +1174,7 @@ function SailBridgeTrack({
   goal,
   stageMood,
   voice,
+  isWordTapMode,
   slotFilledCount,
   slotTotal,
   clearedItems,
@@ -1118,6 +1193,7 @@ function SailBridgeTrack({
   goal: number;
   stageMood: StageMood;
   voice: boolean;
+  isWordTapMode: boolean;
   slotFilledCount: number;
   slotTotal: number;
   clearedItems: ClearedItem[];
@@ -1246,12 +1322,12 @@ function SailBridgeTrack({
                     : stage === "place"
                       ? "Arrange the words to match the meaning!"
                       : stage === "speak"
-                        ? voice
-                          ? "Use the words on the planks to say the sentence!"
-                          : "Use the words on the planks to build the sentence!"
-                        : voice
-                          ? "Use the hint words to say the full sentence!"
-                          : "Use the hint words to finish the sentence!"}
+                        ? isWordTapMode
+                          ? "Words split! Tap each word in order!"
+                          : "Use the words on the planks to say the sentence!"
+                        : isWordTapMode
+                          ? "Words split! Tap every word to finish!"
+                          : "Use the hint words to say the full sentence!"}
             </span>
           </div>
         ) : null}
@@ -1351,10 +1427,14 @@ function SailBridgeTrack({
             : stage === "speak"
               ? showNewBridgeOnTrack
                 ? "Deck ✓"
-                : "2/3"
+                : isWordTapMode
+                  ? `2/3 (${slotFilledCount}/${slotTotal})`
+                  : "2/3"
               : showNewBridgeOnTrack
                 ? "Done ✓"
-                : "3/3";
+                : isWordTapMode
+                  ? `3/3 (${slotFilledCount}/${slotTotal})`
+                  : "3/3";
 
         return (
           <div
@@ -1488,7 +1568,7 @@ function SailBridgeTrack({
             transformOrigin: "center bottom",
           }}
         >
-          <div className="mb-0.5 whitespace-nowrap rounded-full border-2 border-rose-400 bg-white/95 px-2 py-0.5 text-[10px] font-black text-rose-700 shadow-md">
+          <div className="mb-0.5 self-start translate-x-9 whitespace-nowrap rounded-full border-2 border-rose-400 bg-white/95 px-2 py-0.5 text-[10px] font-black text-rose-700 shadow-md">
             Help! I&apos;m drifting! 😱
           </div>
           <div className="relative h-32 w-32 shrink-0">
@@ -1566,18 +1646,19 @@ function SailBridgeTrack({
         </div>
       ) : (
         <div
-          className="sail-hop-in pointer-events-none absolute z-30 flex flex-col items-center"
+          className="sail-hop-in pointer-events-none absolute z-30 flex w-[4.5rem] flex-col items-center"
           style={{
             left: "10%",
             bottom: "6%",
             transform: "translateX(-50%)",
           }}
         >
+          {/* Left-anchored text bubbles stay inside the left stage edge on narrow phones */}
           {hideDuringUpgradePop ? null : isHappy ? (
             <>
               <div
                 key={`bubble-${sailHappyTick}-${clearing}`}
-                className="sail-pop-cheer mb-0.5 whitespace-nowrap rounded-full border border-amber-400 bg-white/95 px-2 py-0.5 text-[9px] font-black text-amber-950 shadow-sm"
+                className="sail-pop-cheer absolute bottom-full left-3 mb-0.5 origin-left whitespace-nowrap rounded-full border border-amber-400 bg-white/95 px-2 py-0.5 text-[9px] font-black text-amber-950 shadow-sm"
               >
                 {clearing ? (stage === "hint" ? "Bridge done! ⭐" : "Awesome! 🎉") : "Yay! 🙌"}
               </div>
@@ -1588,19 +1669,19 @@ function SailBridgeTrack({
               />
             </>
           ) : isHurt ? (
-            <div className="mb-0.5 whitespace-nowrap rounded-full border border-rose-400 bg-rose-50/95 px-1.5 py-0.5 text-[9px] font-black text-rose-800 shadow-sm">
+            <div className="absolute bottom-full left-3 mb-0.5 origin-left whitespace-nowrap rounded-full border border-rose-400 bg-rose-50/95 px-1.5 py-0.5 text-[9px] font-black text-rose-800 shadow-sm">
               Oops! 💦
             </div>
           ) : isRelieved ? (
-            <div className="sail-pop-cheer mb-0.5 whitespace-nowrap rounded-full border border-emerald-400 bg-emerald-50/95 px-2 py-0.5 text-[9px] font-black text-emerald-900 shadow-sm">
+            <div className="sail-pop-cheer absolute bottom-full left-3 mb-0.5 origin-left whitespace-nowrap rounded-full border border-emerald-400 bg-emerald-50/95 px-2 py-0.5 text-[9px] font-black text-emerald-900 shadow-sm">
               Phew! Safe! 😮‍💨
             </div>
           ) : isWorryIntro ? (
-            <div className="sail-pop-cheer mb-0.5 whitespace-nowrap rounded-full border border-sky-400 bg-white/95 px-2 py-0.5 text-[9px] font-black text-sky-950 shadow-sm">
+            <div className="sail-pop-cheer absolute bottom-full left-3 mb-0.5 origin-left whitespace-nowrap rounded-full border border-sky-400 bg-white/95 px-2 py-0.5 text-[9px] font-black text-sky-950 shadow-sm">
               Uh-oh! No bridge… 😟
             </div>
           ) : voice && phase === "playing" ? (
-            <div className="mb-0.5 inline-flex items-center gap-0.5 rounded-full border border-sky-300 bg-white/92 px-1.5 py-0.5 text-[9px] font-extrabold text-sky-900 shadow-xs">
+            <div className="absolute bottom-full left-1/2 mb-0.5 inline-flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-sky-300 bg-white/92 px-1.5 py-0.5 text-[9px] font-extrabold text-sky-900 shadow-xs">
               <img src="/icon-mic.png" alt="" className="size-3 object-contain" />
             </div>
           ) : null}
@@ -1810,6 +1891,7 @@ export function Game({
   const [modalGroup, setModalGroup] = useState<AudienceGroup>(themeMeta.audience ?? audience);
 
   const [round, setRound] = useState<Round | null>(null);
+  const [wordRound, setWordRound] = useState<WordRoundData | null>(null);
   const [roundNo, setRoundNo] = useState(0);
   const [placed, setPlaced] = useState<(string | null)[]>([]);
   const [active, setActive] = useState(0);
@@ -1842,11 +1924,11 @@ export function Game({
   const [sailHappyTick, setSailHappyTick] = useState(0);
   const [sailArrived, setSailArrived] = useState(false);
   const [sailUpgrade, setSailUpgrade] = useState<SailUpgradeData | null>(null);
-  const [sailTier, setSailTier] = useState<1 | 2 | 3>(1);
+  const [sailTier, setSailTier] = useState<1 | 2 | 3 | 4>(1);
   const [sailArenaWidth, setSailArenaWidth] = useState(0);
   const [timeLeftSec, setTimeLeftSec] = useState(16);
 
-  // Speaking state
+  // Speaking / tap-fallback state
   const [tapRound, setTapRound] = useState(false);
   const [micReady, setMicReady] = useState(false);
   const [micBlocked, setMicBlocked] = useState(false);
@@ -1856,12 +1938,29 @@ export function Game({
 
   const labelled = level === "beginner" && stage === "place";
   const voice = stage !== "place" && canHear && !micBlocked && !tapRound;
+  const isWordTapMode = stage !== "place" && !voice;
   const needMic = voice && !micReady && phase === "playing";
   const introBlocked =
     theme === "sail" && (sailIntroStep === "drift" || sailIntroStep === "relieved");
   const cleared = clearedList.length;
+
+  // Active tiles & slots: chunks in Stage 1 / voice mode, individual split words in Stage 2/3 tap mode
+  const activeTiles: ActiveTile[] =
+    isWordTapMode && wordRound
+      ? wordRound.tiles
+      : (round?.tiles ?? []).map((t) => ({
+          id: t.id,
+          text: t.text,
+          slotIndex: slotOfTile(t.id),
+        }));
+
+  const activeSlots: { role: Role; text?: string }[] =
+    isWordTapMode && wordRound
+      ? wordRound.slots
+      : (round?.slots ?? []).map((s) => ({ role: s.role }));
+
   const slotFilledCount = placed.filter((x) => x !== null).length;
-  const slotTotal = round?.slots.length ?? 4;
+  const slotTotal = activeSlots.length || 4;
   const sailRowLayout = SAIL_ROW_LAYOUT[sailTier];
 
   const arenaRef = useRef<HTMLDivElement>(null);
@@ -1875,6 +1974,11 @@ export function Game({
   const prevThemeRef = useRef(theme);
   const themeRef = useRef(theme);
   themeRef.current = theme;
+  const tapRoundRef = useRef(tapRound);
+  tapRoundRef.current = tapRound;
+  const micBlockedRef = useRef(micBlocked);
+  micBlockedRef.current = micBlocked;
+  const prevWordTapModeRef = useRef(isWordTapMode);
   const timerBarRef = useRef<HTMLDivElement>(null);
   const dangerLineElRef = useRef<HTMLDivElement>(null);
   const lastTimeDisplayRef = useRef(16);
@@ -1910,6 +2014,7 @@ export function Game({
   const live = useRef({
     phase: "playing" as Phase,
     round: null as Round | null,
+    activeTiles: [] as ActiveTile[],
     cleared: 0,
     combo: 0,
     hearts: MAX_FAILS,
@@ -1917,6 +2022,7 @@ export function Game({
     stage: "place" as Stage,
     hold: false,
   });
+  live.current.activeTiles = activeTiles;
   live.current.hold = needMic || ttsPlaying || themeModalOpen || introBlocked;
 
   const setPhaseNow = useCallback((p: Phase) => {
@@ -1964,10 +2070,10 @@ export function Game({
     return () => ro.disconnect();
   }, [theme]);
 
-  // Measure rendered plank rows (1/2/3) and step down one-way only to prevent flicker
+  // Measure rendered plank rows (1/2/3/4) and step down one-way only to prevent flicker
   useIsomorphicLayoutEffect(() => {
     if (theme !== "sail" || !round) return;
-    const key = `${roundNo}-${Math.round(sailArenaWidth / 8)}`;
+    const key = `${roundNo}-${isWordTapMode ? "w" : "c"}-${Math.round(sailArenaWidth / 8)}`;
     if (sailMeasureKeyRef.current !== key) {
       sailMeasureKeyRef.current = key;
       if (sailTier !== 1) {
@@ -1976,7 +2082,7 @@ export function Game({
       }
     }
     const rowTops: number[] = [];
-    for (const tile of round.tiles) {
+    for (const tile of activeTiles) {
       const el = tileEls.current.get(tile.id);
       if (!el) continue;
       const top = el.offsetTop;
@@ -1984,10 +2090,26 @@ export function Game({
         rowTops.push(top);
       }
     }
-    if (rowTops.length > sailTier && sailTier < 3) {
-      setSailTier((prev) => (prev === 1 ? 2 : 3));
+    if (rowTops.length > sailTier && sailTier < 4) {
+      setSailTier((prev) => (prev < 4 ? ((prev + 1) as 1 | 2 | 3 | 4) : 4));
     }
-  }, [theme, roundNo, round, sailTier, sailArenaWidth]);
+  }, [theme, roundNo, round, isWordTapMode, activeTiles, sailTier, sailArenaWidth]);
+
+  // Keep slots synced if word-tap mode flips mid-round (e.g., micBlocked triggers automatically)
+  useEffect(() => {
+    if (prevWordTapModeRef.current === isWordTapMode) return;
+    prevWordTapModeRef.current = isWordTapMode;
+    if (!round || live.current.phase !== "playing") return;
+    gone.current.clear();
+    claimed.current.clear();
+    setWrong([]);
+    setLit([]);
+    setHeard("");
+    setShakeTile(null);
+    setActive(0);
+    const nextLen = isWordTapMode && wordRound ? wordRound.slots.length : round.slots.length;
+    setPlaced(Array.from({ length: nextLen }, () => null));
+  }, [isWordTapMode, round, wordRound]);
 
   const triggerSailUpgrade = useCallback(
     (st: Stage) => {
@@ -2221,14 +2343,24 @@ export function Game({
   const start = useCallback(
     (sentence: Sentence, st: Stage) => {
       const r = makeRound(sentence, level);
+      const wr = buildWordRoundData(r);
+      const willBeWordTap =
+        st !== "place" && (!canHear || micBlockedRef.current || tapRoundRef.current);
+
       gone.current.clear();
       claimed.current.clear();
       tappedMic.current = false;
-      const extraWordSec = theme === "sail" ? Math.max(0, r.slots.length - 4) * 1.5 : 0;
+      prevWordTapModeRef.current = willBeWordTap;
+
+      const extraChunkSec = theme === "sail" ? Math.max(0, r.slots.length - 4) * 1.5 : 0;
+      const extraSplitWordSec = willBeWordTap
+        ? Math.max(0, wr.slots.length - r.slots.length) * 0.6
+        : 0;
       durationRef.current =
         fallSeconds(r.slots.length, level, 0, st) +
         (st === "place" ? 0 : SPEAK_EXTRA_SEC) +
-        extraWordSec;
+        extraChunkSec +
+        extraSplitWordSec;
 
       freezeRemainingRef.current = freezeBonusRef.current;
       freezeBonusRef.current = 0;
@@ -2244,13 +2376,13 @@ export function Game({
       live.current.stage = st;
       setStage(st);
       setRound(r);
+      setWordRound(wr);
       setRoundNo((n) => n + 1);
-      setPlaced(r.slots.map(() => null));
+      setPlaced((willBeWordTap ? wr.slots : r.slots).map(() => null));
       setActive(0);
       setWrong([]);
       setLit([]);
       setHeard("");
-      setTapRound(false);
       setBurst(false);
       setCoachMsg(
         st === "place"
@@ -2274,16 +2406,20 @@ export function Game({
                             ? "Step 1! Arrange the words to match the meaning!"
                             : "Step 1! Connect the chunks in order!"
           : st === "speak"
-            ? theme === "sail"
-              ? "Step 2! Use the words on the planks to say the sentence!"
-              : "Step 2! Say it out loud with confidence!"
-            : theme === "sail"
-              ? "Step 3! Use the hint words to say the full sentence!"
-              : "Final Step 3! Say it smoothly using only the hints!",
+            ? willBeWordTap
+              ? "Step 2 (Tap)! Words are split—tap each word in order!"
+              : theme === "sail"
+                ? "Step 2! Use the words on the planks to say the sentence!"
+                : "Step 2! Say it out loud with confidence!"
+            : willBeWordTap
+              ? "Step 3 (Tap)! Tap every word in order to finish!"
+              : theme === "sail"
+                ? "Step 3! Use the hint words to say the full sentence!"
+                : "Final Step 3! Say it smoothly using only the hints!",
       );
       setPhaseNow("playing");
     },
-    [level, theme, resetAttackVisual, clearSailHappy, clearSailUpgrade, setPhaseNow],
+    [level, theme, canHear, resetAttackVisual, clearSailHappy, clearSailUpgrade, setPhaseNow],
   );
 
   const spawn = useCallback(() => {
@@ -2305,6 +2441,8 @@ export function Game({
     ttsGuardRef.current = false;
     ttsCountRef.current = 0;
     setTtsPlaying(false);
+    tapRoundRef.current = false;
+    setTapRound(false);
     listenerRef.current?.stop();
     listenerRef.current = null;
     stopVoice();
@@ -2351,6 +2489,8 @@ export function Game({
     ttsGuardRef.current = false;
     ttsCountRef.current = 0;
     setTtsPlaying(false);
+    tapRoundRef.current = false;
+    setTapRound(false);
     listenerRef.current?.stop();
     listenerRef.current = null;
     stopVoice();
@@ -2383,6 +2523,53 @@ export function Game({
     setBonusToast(`Reviewing ${retryPool.length} missed sentences!`);
     later(() => setBonusToast(null), 1500);
     spawn();
+  };
+
+  const enterTapMode = () => {
+    ensureAudioUnlocked();
+    listenerRef.current?.stop();
+    listenerRef.current = null;
+    gone.current.clear();
+    claimed.current.clear();
+    setHeard("");
+    setLit([]);
+    setWrong([]);
+    setShakeTile(null);
+    setActive(0);
+    tapRoundRef.current = true;
+    setTapRound(true);
+    if (stage !== "place" && wordRound) {
+      prevWordTapModeRef.current = true;
+      setPlaced(wordRound.slots.map(() => null));
+      setCoachMsg("Tap mode on! Words are split—tap each word in order!");
+    }
+  };
+
+  const returnToMicMode = () => {
+    ensureAudioUnlocked();
+    gone.current.clear();
+    claimed.current.clear();
+    setHeard("");
+    setLit([]);
+    setWrong([]);
+    setShakeTile(null);
+    setActive(0);
+    tapRoundRef.current = false;
+    setTapRound(false);
+    setMicReady(true);
+    if (round) {
+      prevWordTapModeRef.current = false;
+      setPlaced(round.slots.map(() => null));
+      setCoachMsg(
+        stage === "speak"
+          ? theme === "sail"
+            ? "Mic on! Use the words on the planks to say the sentence!"
+            : "Mic on! Say the sentence out loud!"
+          : theme === "sail"
+            ? "Mic on! Use the hint words to say the full sentence!"
+            : "Mic on! Say the full sentence using the hints!",
+      );
+    }
   };
 
   const hitByAttack = () => {
@@ -2565,7 +2752,7 @@ export function Game({
         : theme === "sail"
           ? st === "place"
             ? "Base set! Next: use the planks to say it out loud!"
-            : "Deck boosted! Next: use the hints to say the full sentence!"
+            : "Deck boosted! Next: finish the full sentence!"
           : "Nice! Listen once to the natural pronunciation too.",
     );
     if (theme === "sail") {
@@ -2672,7 +2859,14 @@ export function Game({
     const target = labelled && placed[active] === null ? active : placed.indexOf(null);
     if (target < 0) return;
 
-    if (!isCorrect(round.slots[target], text)) {
+    const wordSlotsNow = isWordTapMode && wordRound ? wordRound.slots : null;
+    if (wordSlotsNow && target >= wordSlotsNow.length) return;
+
+    const matched = wordSlotsNow
+      ? (wordSlotsNow[target]?.text.trim().toLowerCase() ?? "") === text.trim().toLowerCase()
+      : isCorrect(round.slots[target], text);
+
+    if (!matched) {
       setShakeTile(tileId);
       setWrong([target]);
       if (theme === "sail") {
@@ -2752,6 +2946,7 @@ export function Game({
     voice,
     needMic,
     round,
+    activeTiles,
     stage,
     tapTile,
     startMic,
@@ -2763,6 +2958,7 @@ export function Game({
     voice,
     needMic,
     round,
+    activeTiles,
     stage,
     tapTile,
     startMic,
@@ -2805,9 +3001,9 @@ export function Game({
         }
         return;
       }
-      if (/^[1-5]$/.test(e.key) && k.phase === "playing" && !k.voice && !k.introBlocked && k.round) {
+      if (/^[1-9]$/.test(e.key) && k.phase === "playing" && !k.voice && !k.introBlocked && k.round) {
         const idx = Number(e.key) - 1;
-        const tile = k.round.tiles[idx];
+        const tile = k.activeTiles[idx];
         if (tile) {
           e.preventDefault();
           k.tapTile(tile.id, tile.text);
@@ -2866,7 +3062,7 @@ export function Game({
     return () => pending.current.forEach(clearTimeout);
   }, [restart]);
 
-  // Speak & Sail: pure timer (0s ends round) with fixed 54% deadline line independent of plank rows
+  // Speak & Sail: pure timer (0s ends round) with fixed 45% deadline line independent of plank rows
   // Other themes: existing collision loop
   useEffect(() => {
     let raf = 0;
@@ -2898,8 +3094,8 @@ export function Game({
 
             const progress = Math.max(0, Math.min(1, elapsedRef.current / totalSec));
             const remainRatio = 1 - progress;
-            // Fixed at 54% arena height regardless of 1, 2, or 3 plank rows
-            const fixedLineH = arenaH * 0.54;
+            // Fixed at 45% arena height (open ocean below 1-row planks) regardless of 1–4 rows
+            const fixedLineH = arenaH * 0.45;
             const visualH = Math.max(0, fixedLineH * progress - 12);
             attackEl.style.height = `${visualH}px`;
 
@@ -2945,7 +3141,7 @@ export function Game({
 
         const wrapOffset = tilesWrapRef.current?.offsetTop ?? 0;
         let lowestBottom: number | null = null;
-        for (const tile of l.round.tiles) {
+        for (const tile of l.activeTiles) {
           if (gone.current.has(tile.id)) continue;
           const el = tileEls.current.get(tile.id);
           if (!el) continue;
@@ -3006,7 +3202,7 @@ export function Game({
     return () => cancelAnimationFrame(raf);
   }, []);
 
-  const tileById = (id: string | null | undefined) => round?.tiles.find((t) => t.id === id);
+  const tileById = (id: string | null | undefined) => activeTiles.find((t) => t.id === id);
   const clearing = phase === "clearing";
   const landing = phase === "landing";
   const arriving = phase === "arriving";
@@ -3014,11 +3210,13 @@ export function Game({
   const isSailDockThud = theme === "sail" && sailUpgrade?.phase === "dock";
   const hideSailPlanksForUpgrade =
     theme === "sail" && Boolean(sailUpgrade && sailUpgrade.phase !== "dock");
-  const showLabels = labelled || clearing || landing || arriving;
+  const showLabels = !isWordTapMode && (labelled || clearing || landing || arriving);
   const hints = round && stage === "hint" ? hintSlots(round.slots) : [];
   const nextEmpty = placed.indexOf(null);
   const activeSlot =
-    round && phase === "playing" ? round.slots[labelled ? active : placed.indexOf(null)] : undefined;
+    round && phase === "playing"
+      ? activeSlots[labelled ? active : placed.indexOf(null)]
+      : undefined;
 
   const upgSentence = round?.sentence as UpgradeSentence | undefined;
   const hasUpgradePrompt = Boolean(upgSentence?.question && upgSentence?.easyAlt);
@@ -3336,6 +3534,7 @@ export function Game({
             ) : null}
             <span className="text-[10px] font-semibold text-muted-foreground">
               {STAGES.indexOf(stage) + 1}/{STAGES.length} {STAGE_LABEL_EN[stage]}
+              {isWordTapMode ? " · Tap Words" : ""}
             </span>
             <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-semibold text-secondary-foreground">
               {toEnglishVoiceLabel(VOICE_LABEL[voiceProfile])}
@@ -3502,26 +3701,30 @@ export function Game({
               />
             ) : null}
 
-            {/* Word chunks (in Speak & Sail: z-[24] above waves/deadline with 1/2/3-row auto layout) */}
+            {/* Word/chunk planks (in Speak & Sail: z-[27] above right pier & deadline during play; z-[24] during drift intro) */}
             <div
               ref={tilesWrapRef}
               style={theme === "sail" ? { top: sailRowLayout.top } : undefined}
               className={cn(
                 "flex w-full flex-wrap items-start transition-opacity duration-300",
                 theme === "sail"
-                  ? cn("absolute inset-x-0 z-[24] justify-center pt-0", sailRowLayout.wrapClass)
+                  ? cn(
+                      "absolute inset-x-0 justify-center pt-0",
+                      introBlocked ? "z-[24]" : "z-[27]",
+                      sailRowLayout.wrapClass,
+                    )
                   : "relative z-10 justify-center gap-x-2 gap-y-3 px-2.5 pt-3.5",
                 (phase === "paused" || arriving || hideSailPlanksForUpgrade) &&
                   "invisible pointer-events-none",
                 introBlocked && "opacity-55 pointer-events-none",
               )}
             >
-              {round?.tiles.map((tile, n) => {
-                const slotIndex = slotOfTile(tile.id);
-                const isLit = lit.includes(slotIndex);
+              {activeTiles.map((tile, n) => {
+                const slotIndex = tile.slotIndex;
+                const isLit = !isWordTapMode && lit.includes(slotIndex);
                 const isPlaced = placed.includes(tile.id);
                 const hidden = stage === "hint" && voice && !hints.includes(slotIndex) && !isLit;
-                const showKeyBadge = !voice && !isPlaced && !hidden && n < 5;
+                const showKeyBadge = !voice && !isPlaced && !hidden && n < 9;
                 const fish = FISH_PALETTE[n % FISH_PALETTE.length]!;
                 const stripe = TICKET_STRIPES[n % TICKET_STRIPES.length]!;
                 const floatStyle =
@@ -3533,7 +3736,7 @@ export function Game({
 
                 return (
                   <button
-                    key={`${roundNo}-${tile.id}`}
+                    key={`${roundNo}-${isWordTapMode ? "w" : "c"}-${tile.id}`}
                     ref={(el) => {
                       if (el) tileEls.current.set(tile.id, el);
                       else tileEls.current.delete(tile.id);
@@ -3682,6 +3885,7 @@ export function Game({
                 goal={activeGoal}
                 stageMood={stageMood}
                 voice={voice}
+                isWordTapMode={isWordTapMode}
                 slotFilledCount={slotFilledCount}
                 slotTotal={slotTotal}
                 clearedItems={clearedList}
@@ -3699,16 +3903,16 @@ export function Game({
               />
             ) : null}
 
-            {/* Fixed deadline line at 54% height (wave reaches this at 0s) */}
+            {/* Fixed deadline line at 45% height (wave reaches this at 0s, centered label in front of pier) */}
             {theme === "sail" ? (
               <div
                 ref={dangerLineElRef}
                 aria-hidden="true"
                 className={cn(
-                  "pointer-events-none absolute inset-x-1 z-[22] transition-opacity duration-200",
+                  "pointer-events-none absolute inset-x-1 z-[26] transition-opacity duration-200",
                   (introBlocked || arriving || clearing || landing || phase === "paused") && "invisible",
                 )}
-                style={{ bottom: "54%", opacity: 0 }}
+                style={{ bottom: "45%", opacity: 0 }}
               >
                 <div className="relative h-0 w-full">
                   <div
@@ -3723,7 +3927,7 @@ export function Game({
                   />
                   <span
                     className={cn(
-                      "absolute top-1 right-0.5 rounded-full px-1.5 py-0.5 text-[9px] leading-none font-black shadow-xs transition-colors duration-200",
+                      "absolute top-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10px] leading-none font-black shadow-sm transition-colors duration-200",
                       isDanger
                         ? "animate-pulse bg-rose-500 text-white"
                         : isWarn
@@ -3892,26 +4096,34 @@ export function Game({
                 </span>
               ) : activeSlot ? (
                 <span className="text-muted-foreground">
-                  {stage === "place"
-                    ? `Match the meaning · Tap chunk #${nextEmpty + 1}`
-                    : theme === "sail"
-                      ? stage === "speak"
-                        ? `Use the planks · Tap chunk #${nextEmpty + 1}`
-                        : `Use the hints · Tap chunk #${nextEmpty + 1}`
-                      : `Tap chunk #${nextEmpty + 1}`}
-                  <span className="hidden sm:inline"> (Keys 1–{round.tiles.length})</span>
+                  {isWordTapMode
+                    ? `Tap word #${nextEmpty + 1} of ${activeSlots.length}`
+                    : `Match the meaning · Tap chunk #${nextEmpty + 1}`}
+                  <span className="hidden sm:inline"> (Keys 1–{Math.min(9, activeTiles.length)})</span>
                   {stage !== "place" && (micBlocked || !canHear) ? " · Mic off" : ""}
                 </span>
               ) : null}
             </p>
-            <div className="mt-1.5 flex flex-nowrap items-end justify-center gap-1">
-              {round.slots.map((slot, i) => {
+            <div
+              className={cn(
+                "mt-1.5 flex items-end justify-center gap-1",
+                isWordTapMode && activeSlots.length > 5 ? "flex-wrap" : "flex-nowrap",
+              )}
+            >
+              {activeSlots.map((slot, i) => {
                 const tile = tileById(placed[i]);
                 const isActive =
                   phase === "playing" && !tile && i === (labelled ? active : placed.indexOf(null));
                 const isWrong = wrong.includes(i);
+                const compactWordSlot = isWordTapMode && activeSlots.length > 5;
                 return (
-                  <div key={i} className="flex min-w-0 flex-1 flex-col items-center gap-0.5">
+                  <div
+                    key={i}
+                    className={cn(
+                      "flex min-w-0 flex-col items-center gap-0.5",
+                      compactWordSlot ? "min-w-[3.2rem] max-w-[30%] flex-1" : "flex-1",
+                    )}
+                  >
                     {showLabels ? (
                       <span className={cn("text-center text-[10px] leading-tight font-semibold", ROLE_TEXT[slot.role])}>
                         {ROLE_LABEL_EN[slot.role]}
@@ -3924,10 +4136,17 @@ export function Game({
                       type="button"
                       data-testid="slot"
                       data-filled={tile ? "true" : "false"}
-                      aria-label={labelled ? `${ROLE_LABEL_EN[slot.role]} slot` : `Slot ${i + 1}`}
+                      aria-label={
+                        labelled
+                          ? `${ROLE_LABEL_EN[slot.role]} slot`
+                          : isWordTapMode
+                            ? `Word ${i + 1}`
+                            : `Slot ${i + 1}`
+                      }
                       onClick={() => tapSlot(i)}
                       className={cn(
-                        "flex min-h-11 w-full min-w-0 items-center justify-center rounded-md border-2 border-dashed bg-well/60 px-0.5 py-0.5",
+                        "flex w-full min-w-0 items-center justify-center rounded-md border-2 border-dashed bg-well/60 px-0.5 py-0.5",
+                        compactWordSlot ? "min-h-9" : "min-h-11",
                         labelled ? ROLE_BORDER[slot.role] : "border-border",
                         isActive && "ring-3 ring-ring",
                         isWrong && "animate-shake bg-destructive",
@@ -3936,7 +4155,8 @@ export function Game({
                       {tile ? (
                         <span
                           className={cn(
-                            "block-3d flex min-h-10 w-full animate-snap items-center justify-center rounded-md px-1 py-1 text-center text-xs leading-tight font-bold break-words text-foreground",
+                            "block-3d flex w-full animate-snap items-center justify-center rounded-md px-1 py-1 text-center text-xs leading-tight font-bold break-words text-foreground",
+                            compactWordSlot ? "min-h-8" : "min-h-10",
                             ROLE_BG[slot.role],
                           )}
                         >
@@ -3951,10 +4171,18 @@ export function Game({
             {voice && micReady && phase === "playing" ? (
               <button
                 type="button"
-                onClick={() => setTapRound(true)}
-                className="mx-auto mt-2 block rounded-full bg-secondary px-3 py-1 text-xs font-medium text-secondary-foreground"
+                onClick={enterTapMode}
+                className="mx-auto mt-2 block rounded-full border border-sky-300 bg-sky-50 px-3.5 py-1 text-xs font-bold text-sky-900 shadow-xs active:scale-95"
               >
                 Can&apos;t speak right now? Tap to play
+              </button>
+            ) : tapRound && stage !== "place" && canHear && !micBlocked && phase === "playing" ? (
+              <button
+                type="button"
+                onClick={returnToMicMode}
+                className="mx-auto mt-2 block rounded-full bg-secondary px-3 py-1 text-[11px] font-semibold text-secondary-foreground"
+              >
+                Back to Mic
               </button>
             ) : null}
           </div>
@@ -3986,10 +4214,10 @@ export function Game({
               </button>
               <button
                 type="button"
-                onClick={() => setTapRound(true)}
-                className="text-xs text-muted-foreground underline underline-offset-2"
+                onClick={enterTapMode}
+                className="text-xs font-semibold text-sky-800 underline underline-offset-2"
               >
-                Can&apos;t speak right now? Tap to play
+                Can&apos;t speak right now? Tap split words instead
               </button>
             </div>
           </div>
