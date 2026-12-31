@@ -449,6 +449,9 @@ const FREEZE_BONUS_SEC = 3;
 const SPOKEN_GAP_MS = 130;
 const MIC_RESUME_AFTER_TTS_MS = 450;
 const STREAK_KEY = "sentence-tetris:streak";
+const WAVE_VOL_KEY = "speak-and-sail:wave-vol";
+const DEFAULT_WAVE_VOL = 25;
+const MAX_WAVE_GAIN = 0.22;
 
 // Speak & Sail intro & bridge upgrade timings (ms)
 const SAIL_DRIFT_MS = 2600;
@@ -648,7 +651,7 @@ function getSailBridgeSegPos(i: number, goal: number) {
   };
 }
 
-// ---------- Synthesized SFX for Speak & Sail (no extra MP3 needed) ----------
+// ---------- Synthesized Audio for Speak & Sail (Animal Crossing DIY woodworking + Ambient Ocean Waves) ----------
 let sailAudioCtx: AudioContext | null = null;
 
 function getSailAudioCtx(): AudioContext | null {
@@ -670,6 +673,139 @@ function getSailAudioCtx(): AudioContext | null {
   }
 }
 
+// Ambient ocean wave controller (seamless pink-noise surf with slow rolling LFO)
+interface SailOceanNodes {
+  noise: AudioBufferSourceNode;
+  lfo: OscillatorNode;
+  masterGain: GainNode;
+}
+let sailOceanNodes: SailOceanNodes | null = null;
+
+function createSeamlessPinkNoiseBuffer(ctx: AudioContext, seconds = 4): AudioBuffer {
+  const length = Math.max(1, Math.floor(ctx.sampleRate * seconds));
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+
+  let b0 = 0;
+  let b1 = 0;
+  let b2 = 0;
+  let b3 = 0;
+  let b4 = 0;
+  let b5 = 0;
+  let b6 = 0;
+
+  for (let i = 0; i < length; i++) {
+    const white = Math.random() * 2 - 1;
+    b0 = 0.99886 * b0 + white * 0.0555179;
+    b1 = 0.99332 * b1 + white * 0.0750759;
+    b2 = 0.96900 * b2 + white * 0.1538520;
+    b3 = 0.86650 * b3 + white * 0.3104856;
+    b4 = 0.55000 * b4 + white * 0.5329522;
+    b5 = -0.7616 * b5 - white * 0.0168980;
+    data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.09;
+    b6 = white * 0.115926;
+  }
+
+  // Smooth crossfade at loop boundary so there is zero click
+  const fadeSamples = Math.min(Math.floor(ctx.sampleRate * 0.25), Math.floor(length / 4));
+  for (let i = 0; i < fadeSamples; i++) {
+    const t = i / fadeSamples;
+    data[length - fadeSamples + i] =
+      data[length - fadeSamples + i]! * (1 - t) + data[i]! * t;
+  }
+
+  return buffer;
+}
+
+function ensureSailOceanStarted(ctx: AudioContext): SailOceanNodes | null {
+  if (sailOceanNodes) return sailOceanNodes;
+  try {
+    const noise = ctx.createBufferSource();
+    noise.buffer = createSeamlessPinkNoiseBuffer(ctx, 4);
+    noise.loop = true;
+
+    const lowpass = ctx.createBiquadFilter();
+    lowpass.type = "lowpass";
+    lowpass.frequency.value = 420;
+    lowpass.Q.value = 0.7;
+
+    const swellGain = ctx.createGain();
+    swellGain.gain.value = 0.65;
+
+    const masterGain = ctx.createGain();
+    masterGain.gain.value = 0.0001;
+
+    // Slow 6.6-second surf swell LFO modulating filter warmth and amplitude
+    const lfo = ctx.createOscillator();
+    lfo.type = "sine";
+    lfo.frequency.value = 0.15;
+
+    const lfoFilterDepth = ctx.createGain();
+    lfoFilterDepth.gain.value = 250;
+    lfo.connect(lfoFilterDepth);
+    lfoFilterDepth.connect(lowpass.frequency);
+
+    const lfoAmpDepth = ctx.createGain();
+    lfoAmpDepth.gain.value = 0.30;
+    lfo.connect(lfoAmpDepth);
+    lfoAmpDepth.connect(swellGain.gain);
+
+    noise.connect(lowpass);
+    lowpass.connect(swellGain);
+    swellGain.connect(masterGain);
+    masterGain.connect(ctx.destination);
+
+    noise.start();
+    lfo.start();
+
+    sailOceanNodes = { noise, lfo, masterGain };
+    return sailOceanNodes;
+  } catch {
+    return null;
+  }
+}
+
+function updateSailOceanWave(targetGain: number) {
+  const safeTarget = Math.max(0.0001, Math.min(MAX_WAVE_GAIN, targetGain));
+  if (targetGain <= 0.0001) {
+    if (!sailOceanNodes || !sailAudioCtx) return;
+    try {
+      const now = sailAudioCtx.currentTime;
+      sailOceanNodes.masterGain.gain.cancelScheduledValues(now);
+      sailOceanNodes.masterGain.gain.setTargetAtTime(0.0001, now, 0.16);
+    } catch {
+      // ignore audio ramp errors
+    }
+    return;
+  }
+
+  const ctx = getSailAudioCtx();
+  if (!ctx) return;
+  const nodes = ensureSailOceanStarted(ctx);
+  if (!nodes) return;
+  try {
+    const now = ctx.currentTime;
+    nodes.masterGain.gain.cancelScheduledValues(now);
+    nodes.masterGain.gain.setTargetAtTime(safeTarget, now, 0.22);
+  } catch {
+    // ignore audio ramp errors
+  }
+}
+
+function stopSailOceanWave() {
+  if (!sailOceanNodes) return;
+  try {
+    sailOceanNodes.noise.stop();
+    sailOceanNodes.lfo.stop();
+    sailOceanNodes.noise.disconnect();
+    sailOceanNodes.lfo.disconnect();
+    sailOceanNodes.masterGain.disconnect();
+  } catch {
+    // ignore cleanup errors
+  }
+  sailOceanNodes = null;
+}
+
 function playSailNote(
   ctx: AudioContext,
   freq: number,
@@ -687,7 +823,7 @@ function playSailNote(
     osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), when + dur);
   }
   gain.gain.setValueAtTime(0.0001, when);
-  gain.gain.linearRampToValueAtTime(gainPeak, when + 0.014);
+  gain.gain.linearRampToValueAtTime(gainPeak, when + 0.012);
   gain.gain.exponentialRampToValueAtTime(0.0001, when + dur);
   osc.connect(gain);
   gain.connect(ctx.destination);
@@ -695,35 +831,43 @@ function playSailNote(
   osc.stop(when + dur + 0.02);
 }
 
+/** Cozy Animal Crossing-style wooden mallet / plank knock */
 function playSailWoodKnock(
   ctx: AudioContext,
   when: number,
   filterFreq: number,
   pitchFrom: number,
   gainPeak: number,
+  hollowness = 0.52,
 ) {
-  const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * 0.045));
+  // Crisp wood-click transient
+  const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * 0.04));
   const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
   const data = buffer.getChannelData(0);
   for (let i = 0; i < sampleCount; i++) {
-    data[i] = (Math.random() * 2 - 1) * (1 - i / sampleCount);
+    data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / sampleCount, 1.6);
   }
   const noise = ctx.createBufferSource();
   noise.buffer = buffer;
+
   const filter = ctx.createBiquadFilter();
   filter.type = "bandpass";
   filter.frequency.setValueAtTime(filterFreq, when);
-  filter.Q.setValueAtTime(2.2, when);
+  filter.Q.setValueAtTime(2.6, when);
+
   const nGain = ctx.createGain();
-  nGain.gain.setValueAtTime(gainPeak * 0.55, when);
-  nGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.055);
+  nGain.gain.setValueAtTime(gainPeak * 0.62, when);
+  nGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.048);
+
   noise.connect(filter);
   filter.connect(nGain);
   nGain.connect(ctx.destination);
   noise.start(when);
-  noise.stop(when + 0.06);
+  noise.stop(when + 0.055);
 
-  playSailNote(ctx, pitchFrom, when, 0.085, gainPeak, "triangle", pitchFrom * 0.48);
+  // Warm hollow wooden body thump + overtone knock
+  playSailNote(ctx, pitchFrom, when, 0.095, gainPeak, "triangle", pitchFrom * hollowness);
+  playSailNote(ctx, pitchFrom * 2.1, when, 0.045, gainPeak * 0.35, "sine", pitchFrom * 1.45);
 }
 
 function playSailBridgeUpgradeSfx(st: Stage) {
@@ -732,29 +876,38 @@ function playSailBridgeUpgradeSfx(st: Stage) {
   try {
     const t = ctx.currentTime + 0.01;
     if (st === "place") {
-      // Step 1 base: wood knocks + cheerful rising C-E-G chime
-      playSailWoodKnock(ctx, t, 680, 210, 0.20);
-      playSailWoodKnock(ctx, t + 0.08, 860, 260, 0.18);
-      playSailNote(ctx, 523.25, t + 0.15, 0.18, 0.14, "triangle");
-      playSailNote(ctx, 659.25, t + 0.23, 0.20, 0.15, "triangle");
-      playSailNote(ctx, 783.99, t + 0.31, 0.28, 0.16, "sine");
+      // Step 1 Base: cozy 4-beat hammering ("퉁-탁-퉁-탁!") + cheerful C-E-G chime
+      playSailWoodKnock(ctx, t + 0.00, 560, 195, 0.28, 0.48);
+      playSailWoodKnock(ctx, t + 0.14, 920, 290, 0.24, 0.55);
+      playSailWoodKnock(ctx, t + 0.28, 620, 215, 0.27, 0.48);
+      playSailWoodKnock(ctx, t + 0.42, 1080, 330, 0.26, 0.56);
+      playSailNote(ctx, 523.25, t + 0.53, 0.18, 0.16, "triangle");
+      playSailNote(ctx, 659.25, t + 0.62, 0.20, 0.17, "triangle");
+      playSailNote(ctx, 783.99, t + 0.71, 0.28, 0.18, "sine");
     } else if (st === "speak") {
-      // Step 2 deck: firmer lock knocks + bright rising fanfare
-      playSailWoodKnock(ctx, t, 980, 240, 0.18);
-      playSailWoodKnock(ctx, t + 0.08, 1280, 320, 0.18);
-      playSailNote(ctx, 587.33, t + 0.14, 0.16, 0.14, "triangle");
-      playSailNote(ctx, 739.99, t + 0.22, 0.16, 0.15, "triangle");
-      playSailNote(ctx, 880.0, t + 0.30, 0.20, 0.16, "triangle");
-      playSailNote(ctx, 1174.66, t + 0.38, 0.32, 0.14, "sine");
+      // Step 2 Deck: brisk 5-beat DIY build ("통-딱-통-딱-통!") + rising D-F#-A-D fanfare
+      playSailWoodKnock(ctx, t + 0.00, 740, 230, 0.26, 0.50);
+      playSailWoodKnock(ctx, t + 0.11, 1180, 340, 0.24, 0.58);
+      playSailWoodKnock(ctx, t + 0.22, 820, 255, 0.26, 0.50);
+      playSailWoodKnock(ctx, t + 0.33, 1280, 375, 0.25, 0.58);
+      playSailWoodKnock(ctx, t + 0.44, 960, 310, 0.28, 0.52);
+      playSailNote(ctx, 587.33, t + 0.53, 0.16, 0.16, "triangle");
+      playSailNote(ctx, 739.99, t + 0.61, 0.16, 0.17, "triangle");
+      playSailNote(ctx, 880.0, t + 0.69, 0.20, 0.18, "triangle");
+      playSailNote(ctx, 1174.66, t + 0.78, 0.32, 0.16, "sine");
     } else {
-      // Step 3 complete: upbeat victory fanfare + sparkle bells
-      playSailWoodKnock(ctx, t, 1100, 280, 0.15);
-      playSailNote(ctx, 523.25, t + 0.06, 0.16, 0.15, "triangle");
-      playSailNote(ctx, 659.25, t + 0.13, 0.16, 0.15, "triangle");
-      playSailNote(ctx, 783.99, t + 0.20, 0.18, 0.16, "triangle");
-      playSailNote(ctx, 1046.5, t + 0.28, 0.42, 0.18, "triangle");
-      playSailNote(ctx, 1318.5, t + 0.36, 0.34, 0.11, "sine");
-      playSailNote(ctx, 1568.0, t + 0.43, 0.40, 0.10, "sine");
+      // Step 3 Finish: lively 5-beat finale craft + bright island victory chime
+      playSailWoodKnock(ctx, t + 0.00, 820, 245, 0.25, 0.52);
+      playSailWoodKnock(ctx, t + 0.09, 1240, 360, 0.24, 0.58);
+      playSailWoodKnock(ctx, t + 0.18, 940, 285, 0.25, 0.52);
+      playSailWoodKnock(ctx, t + 0.28, 1360, 410, 0.26, 0.60);
+      playSailWoodKnock(ctx, t + 0.38, 660, 210, 0.30, 0.45);
+      playSailNote(ctx, 523.25, t + 0.46, 0.16, 0.17, "triangle");
+      playSailNote(ctx, 659.25, t + 0.54, 0.16, 0.17, "triangle");
+      playSailNote(ctx, 783.99, t + 0.62, 0.18, 0.18, "triangle");
+      playSailNote(ctx, 1046.5, t + 0.70, 0.42, 0.20, "triangle");
+      playSailNote(ctx, 1318.5, t + 0.78, 0.34, 0.13, "sine");
+      playSailNote(ctx, 1568.0, t + 0.85, 0.40, 0.12, "sine");
     }
   } catch {
     // Audio errors should never interrupt gameplay
@@ -766,15 +919,16 @@ function playSailBridgeDockSfx(st: Stage) {
   if (!ctx) return;
   try {
     const t = ctx.currentTime + 0.01;
+    // Solid wooden snap-in ("쿵-딱!") + clear chime
+    playSailWoodKnock(ctx, t, 540, 165, 0.28, 0.44);
+    playSailWoodKnock(ctx, t + 0.055, 1040, 320, 0.22, 0.56);
     if (st === "place") {
-      playSailWoodKnock(ctx, t, 520, 155, 0.18);
+      playSailNote(ctx, 659.25, t + 0.07, 0.16, 0.11, "sine");
     } else if (st === "speak") {
-      playSailWoodKnock(ctx, t, 760, 190, 0.17);
-      playSailNote(ctx, 783.99, t + 0.04, 0.16, 0.08, "sine");
+      playSailNote(ctx, 880.0, t + 0.07, 0.18, 0.12, "sine");
     } else {
-      playSailWoodKnock(ctx, t, 900, 220, 0.16);
-      playSailNote(ctx, 1046.5, t + 0.03, 0.18, 0.09, "sine");
-      playSailNote(ctx, 1318.5, t + 0.09, 0.24, 0.08, "sine");
+      playSailNote(ctx, 1046.5, t + 0.06, 0.20, 0.13, "sine");
+      playSailNote(ctx, 1318.5, t + 0.12, 0.26, 0.11, "sine");
     }
   } catch {
     // Audio errors should never interrupt gameplay
@@ -1940,6 +2094,10 @@ export function Game({
   const [themeModalOpen, setThemeModalOpen] = useState(false);
   const [modalGroup, setModalGroup] = useState<AudienceGroup>(themeMeta.audience ?? audience);
 
+  // Ambient ocean wave volume % (0-100) + compact sound settings popover
+  const [waveVol, setWaveVol] = useState(DEFAULT_WAVE_VOL);
+  const [waveMenuOpen, setWaveMenuOpen] = useState(false);
+
   const [round, setRound] = useState<Round | null>(null);
   const [wordRound, setWordRound] = useState<WordRoundData | null>(null);
   const [roundNo, setRoundNo] = useState(0);
@@ -2035,6 +2193,7 @@ export function Game({
   const lastTimeDisplayRef = useRef(16);
   const elapsedRef = useRef(0);
   const sailMeasureKeyRef = useRef("");
+  const desiredWaveGainRef = useRef(0);
 
   const attackHeightRef = useRef(0);
   const initialDistRef = useRef(0);
@@ -2074,7 +2233,32 @@ export function Game({
     hold: false,
   });
   live.current.activeTiles = activeTiles;
-  live.current.hold = needMic || ttsPlaying || themeModalOpen || introBlocked;
+  live.current.hold = needMic || ttsPlaying || themeModalOpen || waveMenuOpen || introBlocked;
+
+  // Load saved ocean wave percentage on mount
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(WAVE_VOL_KEY);
+      if (saved !== null) {
+        const parsed = Number(saved);
+        if (Number.isFinite(parsed)) {
+          setWaveVol(Math.max(0, Math.min(100, Math.round(parsed))));
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const setWaveVolAndSave = useCallback((nextVal: number) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(nextVal)));
+    setWaveVol(clamped);
+    try {
+      localStorage.setItem(WAVE_VOL_KEY, String(clamped));
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   const setPhaseNow = useCallback((p: Phase) => {
     live.current.phase = p;
@@ -2258,6 +2442,7 @@ export function Game({
       prevThemeRef.current = theme;
       clearSailUpgrade();
       clearSailStep();
+      setWaveMenuOpen(false);
       if (theme === "sail") {
         setSailRunKey((k) => k + 1);
         setSailIntroStep("drift");
@@ -2344,6 +2529,9 @@ export function Game({
     }
     if (theme === "sail") {
       getSailAudioCtx();
+      if (desiredWaveGainRef.current > 0) {
+        updateSailOceanWave(desiredWaveGainRef.current);
+      }
     }
   }, [theme]);
 
@@ -2363,6 +2551,37 @@ export function Game({
       setBgmMode("normal");
     }
   }, [bgmOn, phase, needMic, ttsPlaying, voice, micReady, themeModalOpen]);
+
+  // Ambient ocean wave volume & automatic ducking (TTS ducks softly, active mic mutes for clean recognition)
+  useEffect(() => {
+    let targetGain = 0;
+    if (theme === "sail" && waveVol > 0) {
+      const baseGain = (waveVol / 100) * MAX_WAVE_GAIN;
+      if (waveMenuOpen) {
+        // Live preview while dragging the wave % slider
+        targetGain = baseGain;
+      } else if (
+        phase === "paused" ||
+        phase === "clear" ||
+        phase === "over" ||
+        themeModalOpen ||
+        needMic
+      ) {
+        targetGain = 0;
+      } else if (voice && micReady && !ttsPlaying) {
+        targetGain = 0;
+      } else if (ttsPlaying) {
+        targetGain = baseGain * 0.18;
+      } else {
+        targetGain = baseGain;
+      }
+    }
+
+    desiredWaveGainRef.current = targetGain;
+    if (targetGain === 0 || voiceUnlocked.current) {
+      updateSailOceanWave(targetGain);
+    }
+  }, [theme, waveVol, phase, ttsPlaying, voice, micReady, needMic, themeModalOpen, waveMenuOpen]);
 
   const toggleBgm = () => {
     ensureAudioUnlocked();
@@ -2826,8 +3045,8 @@ export function Game({
     const ttsDelay =
       theme === "sail"
         ? st === "hint"
-          ? 680
-          : 540
+          ? 860
+          : 760
         : st === "place"
           ? 100
           : 320;
@@ -2974,7 +3193,9 @@ export function Game({
   };
 
   useEffect(() => {
-    if (phase !== "playing" || !round || level === "beginner" || needMic || themeModalOpen) return;
+    if (phase !== "playing" || !round || level === "beginner" || needMic || themeModalOpen || waveMenuOpen) {
+      return;
+    }
     if (autoSpokenRoundRef.current === roundNo) return;
     const q = (round.sentence as UpgradeSentence).question;
     if (!q) {
@@ -2986,7 +3207,7 @@ export function Game({
     }
     autoSpokenRoundRef.current = roundNo;
     void sayWithDuck(q, { profile: "us-female", rate: 0.94, delayMs: 180 });
-  }, [phase, round, roundNo, level, needMic, themeModalOpen, sayWithDuck]);
+  }, [phase, round, roundNo, level, needMic, themeModalOpen, waveMenuOpen, sayWithDuck]);
 
   const speakPromptQuestion = () => {
     const q = (round?.sentence as UpgradeSentence | undefined)?.question;
@@ -3011,6 +3232,7 @@ export function Game({
     startMic,
     speakPromptQuestion,
     introBlocked,
+    waveMenuOpen,
   });
   keyStateRef.current = {
     phase,
@@ -3023,6 +3245,7 @@ export function Game({
     startMic,
     speakPromptQuestion,
     introBlocked,
+    waveMenuOpen,
   };
 
   useEffect(() => {
@@ -3032,6 +3255,13 @@ export function Game({
       if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
 
       const k = keyStateRef.current;
+      if (e.key === "Escape" && k.waveMenuOpen) {
+        e.preventDefault();
+        setWaveMenuOpen(false);
+        return;
+      }
+      if (k.waveMenuOpen) return;
+
       if (e.key === " ") {
         if (k.needMic) {
           e.preventDefault();
@@ -3083,6 +3313,7 @@ export function Game({
       listenerRef.current?.stop();
       stopVoice();
       stopBgm();
+      stopSailOceanWave();
     };
   }, [clearMicResumeTimer, clearSailStep, clearSailUpgrade]);
 
@@ -3094,7 +3325,8 @@ export function Game({
       !round ||
       ttsPlaying ||
       ttsGuardRef.current ||
-      themeModalOpen
+      themeModalOpen ||
+      waveMenuOpen
     ) {
       return;
     }
@@ -3113,7 +3345,7 @@ export function Game({
       listener?.stop();
       if (listenerRef.current === listener) listenerRef.current = null;
     };
-  }, [voice, micReady, phase, round, ttsPlaying, themeModalOpen]);
+  }, [voice, micReady, phase, round, ttsPlaying, themeModalOpen, waveMenuOpen]);
 
   useEffect(() => {
     restart();
@@ -3481,7 +3713,7 @@ export function Game({
       `}</style>
 
       {/* Top header */}
-      <header className="shrink-0 space-y-1 px-2.5 pt-2 pb-1">
+      <header className="relative shrink-0 space-y-1 px-2.5 pt-2 pb-1">
         <div className="flex items-center justify-between gap-1.5">
           <div className="flex min-w-0 items-center gap-2">
             <span className="font-display text-xl font-extrabold tracking-tight text-primary tabular-nums" data-testid="score">
@@ -3514,6 +3746,7 @@ export function Game({
                 aria-label="Change theme"
                 title={`Current theme: ${themeMeta.label}`}
                 onClick={() => {
+                  setWaveMenuOpen(false);
                   setModalGroup(themeMeta.audience);
                   setThemeModalOpen(true);
                 }}
@@ -3523,6 +3756,32 @@ export function Game({
                 <span className="hidden sm:inline">{themeMeta.label}</span>
               </button>
             ) : null}
+
+            {/* Ocean Wave Volume % button (Speak & Sail only) */}
+            {theme === "sail" ? (
+              <button
+                type="button"
+                aria-label={`Ocean waves volume ${waveVol}%`}
+                aria-expanded={waveMenuOpen}
+                title="Adjust ocean wave volume (%) & sound mix"
+                onClick={() => {
+                  ensureAudioUnlocked();
+                  setWaveMenuOpen((v) => !v);
+                }}
+                className={cn(
+                  "inline-flex h-8 items-center gap-0.5 rounded-md px-1.5 text-[11px] font-extrabold tabular-nums transition-colors",
+                  waveMenuOpen
+                    ? "bg-sky-600 text-white shadow-xs"
+                    : waveVol > 0
+                      ? "bg-sky-100 text-sky-800"
+                      : "bg-secondary text-muted-foreground",
+                )}
+              >
+                <span aria-hidden="true">🌊</span>
+                <span>{waveVol}%</span>
+              </button>
+            ) : null}
+
             <button
               type="button"
               aria-label={bgmOn ? "Mute background music" : "Unmute background music"}
@@ -3538,7 +3797,10 @@ export function Game({
               type="button"
               aria-label={phase === "paused" ? "Resume" : "Pause"}
               disabled={phase !== "playing" && phase !== "paused"}
-              onClick={() => setPhaseNow(phase === "paused" ? "playing" : "paused")}
+              onClick={() => {
+                setWaveMenuOpen(false);
+                setPhaseNow(phase === "paused" ? "playing" : "paused");
+              }}
               className="grid size-8 place-items-center rounded-md bg-secondary text-secondary-foreground disabled:opacity-40"
             >
               {phase === "paused" ? <Play className="size-4" /> : <Pause className="size-4" />}
@@ -3553,6 +3815,103 @@ export function Game({
             </button>
           </div>
         </div>
+
+        {/* Wave volume % & sound mix popover */}
+        {theme === "sail" && waveMenuOpen ? (
+          <>
+            <div
+              aria-hidden="true"
+              onClick={() => setWaveMenuOpen(false)}
+              className="fixed inset-0 z-40"
+            />
+            <div
+              role="dialog"
+              aria-label="Ocean wave sound settings"
+              className="absolute top-11 right-2.5 z-50 w-64 rounded-xl border border-sky-200 bg-card/98 p-3 shadow-xl backdrop-blur-sm"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-extrabold text-foreground">🌊 Ocean Waves</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-black text-sky-800 tabular-nums">
+                    {waveVol}%
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Close sound settings"
+                    onClick={() => setWaveMenuOpen(false)}
+                    className="grid size-6 place-items-center rounded-md bg-secondary text-secondary-foreground"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={waveVol}
+                aria-label="Ocean waves volume percentage"
+                onChange={(e) => {
+                  ensureAudioUnlocked();
+                  setWaveVolAndSave(Number(e.target.value));
+                }}
+                className="mt-2.5 h-2 w-full cursor-pointer accent-sky-600"
+              />
+
+              <div className="mt-2 grid grid-cols-4 gap-1">
+                {([0, 20, 40, 70] as const).map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => {
+                      ensureAudioUnlocked();
+                      setWaveVolAndSave(preset);
+                    }}
+                    className={cn(
+                      "rounded-md py-1 text-[10px] font-bold transition-colors",
+                      waveVol === preset
+                        ? "bg-sky-600 text-white"
+                        : "bg-secondary text-secondary-foreground hover:bg-muted",
+                    )}
+                  >
+                    {preset === 0 ? "Off" : `${preset}%`}
+                  </button>
+                ))}
+              </div>
+
+              <div className="mt-2.5 flex items-center justify-between border-t border-border pt-2.5">
+                <button
+                  type="button"
+                  onClick={toggleBgm}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold transition-colors",
+                    bgmOn
+                      ? "bg-primary/15 text-primary"
+                      : "bg-secondary text-muted-foreground",
+                  )}
+                >
+                  {bgmOn ? <Music className="size-3" /> : <VolumeX className="size-3" />}
+                  BGM {bgmOn ? "ON" : "OFF"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    ensureAudioUnlocked();
+                    playSailBridgeUpgradeSfx("speak");
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-1 text-[11px] font-bold text-amber-950 active:scale-95"
+                >
+                  🔨 Test Wood
+                </button>
+              </div>
+              <p className="mt-1.5 text-[10px] text-muted-foreground">
+                Waves auto-duck during voice &amp; mic.
+              </p>
+            </div>
+          </>
+        ) : null}
 
         <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
           <div className="flex min-w-0 items-center gap-1.5">
