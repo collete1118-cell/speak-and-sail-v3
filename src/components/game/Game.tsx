@@ -269,7 +269,16 @@ type Phase =
   | "over";
 
 type SailIntroStep = "drift" | "relieved" | "worry" | "done";
-type DockMood = "think" | "worry" | "relieved" | "oops" | "cheer" | "correct" | "star";
+type DockMood =
+  | "think"
+  | "speak"
+  | "worry"
+  | "relieved"
+  | "oops"
+  | "correct"
+  | "proud"
+  | "cheer"
+  | "star";
 
 interface ActiveSlot {
   role: Role;
@@ -457,9 +466,11 @@ const SAIL_SPRITE_CANDIDATES = {
   relieved: ["/rabbit-relieved.png", "/rabbit-idle.png"],
   worry: ["/rabbit-worry.png", "/rabbit-think.png", "/rabbit-idle.png"],
   think: ["/rabbit-think.png", "/rabbit-idle.png"],
+  speak: ["/rabbit-speak.png", "/rabbit-think.png", "/rabbit-idle.png"],
+  correct: ["/rabbit-correct.png", "/rabbit-proud.png", "/rabbit-idle.png"],
+  proud: ["/rabbit-proud.png", "/rabbit-correct.png", "/rabbit-idle.png"],
   cheer: ["/rabbit-cheer.png", "/rabbit-idle.png"],
-  correct: ["/rabbit-correct.png", "/rabbit-cheer.png", "/rabbit-idle.png"],
-  oops: ["/rabbit-oops.png", "/rabbit-think.png", "/rabbit-idle.png"],
+  oops: ["/rabbit-oops.png", "/rabbit-worry.png", "/rabbit-think.png"],
   star: ["/rabbit-star.png", "/rabbit-cheer.png", "/rabbit-idle.png"],
   walk: ["/rabbit-walk.png", "/rabbit-idle.png"],
 } as const;
@@ -478,12 +489,14 @@ const SAIL_PRELOAD_URLS = [
   "/rabbit-panic.png",
   "/rabbit-relieved.png",
   "/rabbit-worry.png",
-  "/rabbit-cheer.png",
+  "/rabbit-think.png",
+  "/rabbit-speak.png",
   "/rabbit-correct.png",
+  "/rabbit-proud.png",
+  "/rabbit-cheer.png",
   "/rabbit-oops.png",
   "/rabbit-walk.png",
   "/rabbit-star.png",
-  "/rabbit-think.png",
   "/rabbit-idle.png",
   "/prop-star.png",
   "/prop-anchor-post.png",
@@ -1169,7 +1182,7 @@ function getPlankSrc(text: string, index: number): string {
   return "/plank-long.png";
 }
 
-/** Speak & Sail track: drift intro -> relieved on pier -> thinking while solving -> oops on miss -> cheer on full sentence completion -> scurry across finished bridge to island */
+/** Speak & Sail track: drift intro -> relieved on pier -> thinking/speaking while solving -> brief correct/proud nod on each right step -> worried on wrong tap -> oops on timeout -> cheer on full sentence completion -> scurry across finished bridge to island */
 function SailBridgeTrack({
   stage,
   phase,
@@ -1184,6 +1197,8 @@ function SailBridgeTrack({
   sailIntroStep,
   sailRunKey,
   sailDamagedFlash,
+  sailStepFlash,
+  sailStepTick,
   sailCheerTick,
   sailArrived,
   sailUpgrade,
@@ -1202,6 +1217,8 @@ function SailBridgeTrack({
   sailIntroStep: SailIntroStep;
   sailRunKey: number;
   sailDamagedFlash: boolean;
+  sailStepFlash: boolean;
+  sailStepTick: number;
   sailCheerTick: number;
   sailArrived: boolean;
   sailUpgrade: SailUpgradeData | null;
@@ -1222,27 +1239,43 @@ function SailBridgeTrack({
   const showNewBridgeOnTrack =
     clearing && (!sailUpgrade || sailUpgrade.phase === "dock");
 
-  const isHurt = landing || sailDamagedFlash;
+  const isWrongTap = sailDamagedFlash && !landing;
+  const isHurt = landing || isWrongTap;
   const isCheering = !isHurt && clearing;
+  const isStepReacting = !isHurt && !isCheering && sailStepFlash;
   const isDrifting = sailIntroStep === "drift" && phase === "playing";
   const isRelieved = sailIntroStep === "relieved" && !isHurt && !isCheering && !arriving;
   const isWorryIntro =
-    sailIntroStep === "worry" && slotFilledCount === 0 && !isHurt && !isCheering && !arriving;
+    sailIntroStep === "worry" &&
+    slotFilledCount === 0 &&
+    !isHurt &&
+    !isCheering &&
+    !isStepReacting &&
+    !arriving;
 
-  // Keep all 7 dock sprites mounted and toggle opacity to eliminate flicker:
-  // solving/matching -> think, mistake/timeout -> oops, full set completed -> cheer/star
+  // Keep all 9 dock sprites mounted and toggle opacity to eliminate flicker:
+  // solving -> think (or speak in voice mode), right step -> correct/proud nod,
+  // wrong tap -> worry, timeout -> oops, full set completed -> cheer/star
   const dockMood: DockMood =
     phase === "clear" || isFinalClearing
       ? "star"
-      : isHurt
+      : landing
         ? "oops"
-        : isCheering
-          ? "cheer"
-          : isRelieved
-            ? "relieved"
-            : isWorryIntro
-              ? "worry"
-              : "think";
+        : isWrongTap
+          ? "worry"
+          : isCheering
+            ? "cheer"
+            : isStepReacting
+              ? sailStepTick % 2 === 0
+                ? "correct"
+                : "proud"
+              : isRelieved
+                ? "relieved"
+                : isWorryIntro || (phase === "playing" && stageMood >= 3)
+                  ? "worry"
+                  : voice && phase === "playing"
+                    ? "speak"
+                    : "think";
 
   const stageSteps: { id: Stage; label: string }[] = [
     { id: "place", label: "Base" },
@@ -1667,9 +1700,13 @@ function SailBridgeTrack({
                 className="absolute top-2 -right-3 z-30 h-4 w-4 animate-bounce object-contain drop-shadow-xs"
               />
             </>
-          ) : hideDuringUpgradePop ? null : isHurt ? (
+          ) : hideDuringUpgradePop ? null : landing ? (
             <div className="absolute bottom-full left-3 mb-0.5 origin-left whitespace-nowrap rounded-full border border-rose-400 bg-rose-50/95 px-2 py-0.5 text-[9px] font-black text-rose-800 shadow-sm">
-              {landing ? "Oh no! 💦" : "Aw, so close! 😣"}
+              Oh no! 💦
+            </div>
+          ) : isWrongTap ? (
+            <div className="sail-pop-cheer absolute bottom-full left-3 mb-0.5 origin-left whitespace-nowrap rounded-full border border-amber-400 bg-amber-50/95 px-2 py-0.5 text-[9px] font-black text-amber-950 shadow-sm">
+              Hmm? Try again! 😟
             </div>
           ) : isRelieved ? (
             <div className="sail-pop-cheer absolute bottom-full left-3 mb-0.5 origin-left whitespace-nowrap rounded-full border border-emerald-400 bg-emerald-50/95 px-2 py-0.5 text-[9px] font-black text-emerald-900 shadow-sm">
@@ -1688,12 +1725,26 @@ function SailBridgeTrack({
           <div
             className={cn(
               "relative z-10 h-[5.5rem] w-[4.5rem] transition-transform duration-200",
-              isHurt && "-rotate-6",
-              !isCheering && !isHurt && !isRelieved && stageMood >= 2 && "animate-danger-jiggle",
+              landing && "-rotate-6",
+              isWrongTap && "-rotate-3",
+              !isCheering && !isHurt && !isRelieved && !isStepReacting && stageMood >= 2 && "animate-danger-jiggle",
+              isStepReacting && (sailStepTick % 2 === 0 ? "sail-rabbit-nod-a" : "sail-rabbit-nod-b"),
               isCheering && (sailCheerTick % 2 === 0 ? "sail-rabbit-bounce-a" : "sail-rabbit-bounce-b"),
             )}
           >
-            {(["think", "worry", "relieved", "oops", "cheer", "correct", "star"] as const).map((moodKey) => (
+            {(
+              [
+                "think",
+                "speak",
+                "worry",
+                "relieved",
+                "oops",
+                "correct",
+                "proud",
+                "cheer",
+                "star",
+              ] as const
+            ).map((moodKey) => (
               <SailFallbackImg
                 key={moodKey}
                 candidates={SAIL_SPRITE_CANDIDATES[moodKey]}
@@ -1919,6 +1970,8 @@ export function Game({
   );
   const [sailRunKey, setSailRunKey] = useState(0);
   const [sailDamagedFlash, setSailDamagedFlash] = useState(false);
+  const [sailStepFlash, setSailStepFlash] = useState(false);
+  const [sailStepTick, setSailStepTick] = useState(0);
   const [sailCheerTick, setSailCheerTick] = useState(0);
   const [sailArrived, setSailArrived] = useState(false);
   const [sailUpgrade, setSailUpgrade] = useState<SailUpgradeData | null>(null);
@@ -1997,6 +2050,7 @@ export function Game({
   const ttsCountRef = useRef(0);
   const ttsGuardRef = useRef(false);
   const micResumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sailStepTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sailUpgradeTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const sailUpgradeKeyRef = useRef(0);
   const autoSpokenRoundRef = useRef(-1);
@@ -2037,6 +2091,27 @@ export function Game({
       micResumeTimerRef.current = null;
     }
   }, []);
+
+  const clearSailStep = useCallback(() => {
+    if (sailStepTimerRef.current !== null) {
+      clearTimeout(sailStepTimerRef.current);
+      sailStepTimerRef.current = null;
+    }
+    setSailStepFlash(false);
+  }, []);
+
+  const triggerSailStep = useCallback(() => {
+    if (theme !== "sail") return;
+    if (sailStepTimerRef.current !== null) {
+      clearTimeout(sailStepTimerRef.current);
+    }
+    setSailStepTick((n) => n + 1);
+    setSailStepFlash(true);
+    sailStepTimerRef.current = setTimeout(() => {
+      sailStepTimerRef.current = null;
+      if (alive.current) setSailStepFlash(false);
+    }, 750);
+  }, [theme]);
 
   const clearSailUpgrade = useCallback(() => {
     sailUpgradeTimersRef.current.forEach(clearTimeout);
@@ -2182,6 +2257,7 @@ export function Game({
     if (prevThemeRef.current !== theme) {
       prevThemeRef.current = theme;
       clearSailUpgrade();
+      clearSailStep();
       if (theme === "sail") {
         setSailRunKey((k) => k + 1);
         setSailIntroStep("drift");
@@ -2189,7 +2265,7 @@ export function Game({
         setSailIntroStep("done");
       }
     }
-  }, [theme, clearSailUpgrade]);
+  }, [theme, clearSailUpgrade, clearSailStep]);
 
   // Preload and decode Speak & Sail assets
   useEffect(() => {
@@ -2344,6 +2420,7 @@ export function Game({
       lastFreezeDisplayRef.current = Math.ceil(freezeRemainingRef.current);
       setFreezeLeft(freezeRemainingRef.current);
       resetAttackVisual();
+      clearSailStep();
       clearSailUpgrade();
       setSailArrived(false);
       setSailDamagedFlash(false);
@@ -2395,7 +2472,7 @@ export function Game({
       );
       setPhaseNow("playing");
     },
-    [level, theme, canHear, resetAttackVisual, clearSailUpgrade, setPhaseNow],
+    [level, theme, canHear, resetAttackVisual, clearSailStep, clearSailUpgrade, setPhaseNow],
   );
 
   const spawn = useCallback(() => {
@@ -2412,6 +2489,7 @@ export function Game({
     timers.current.forEach(clearTimeout);
     timers.current = [];
     clearMicResumeTimer();
+    clearSailStep();
     clearSailUpgrade();
     ttsGuardRef.current = false;
     ttsCountRef.current = 0;
@@ -2448,7 +2526,7 @@ export function Game({
     setMissedSentences([]);
     setBonusToast(null);
     spawn();
-  }, [effectiveGoal, theme, spawn, clearMicResumeTimer, clearSailUpgrade]);
+  }, [effectiveGoal, theme, spawn, clearMicResumeTimer, clearSailStep, clearSailUpgrade]);
 
   const startRetryMissed = () => {
     if (missedSentences.length === 0) {
@@ -2459,6 +2537,7 @@ export function Game({
     timers.current.forEach(clearTimeout);
     timers.current = [];
     clearMicResumeTimer();
+    clearSailStep();
     clearSailUpgrade();
     ttsGuardRef.current = false;
     ttsCountRef.current = 0;
@@ -2501,6 +2580,7 @@ export function Game({
 
   const enterTapMode = () => {
     ensureAudioUnlocked();
+    clearSailStep();
     listenerRef.current?.stop();
     listenerRef.current = null;
     gone.current.clear();
@@ -2521,6 +2601,7 @@ export function Game({
 
   const returnToMicMode = () => {
     ensureAudioUnlocked();
+    clearSailStep();
     gone.current.clear();
     claimed.current.clear();
     setHeard("");
@@ -2551,6 +2632,7 @@ export function Game({
     if (!r || live.current.phase !== "playing") return;
     listenerRef.current?.stop();
     listenerRef.current = null;
+    clearSailStep();
     clearSailUpgrade();
 
     if (isUpgradedTheme(theme)) {
@@ -2645,6 +2727,7 @@ export function Game({
 
     if (newCleared >= live.current.goal) {
       playTone("clear");
+      clearSailStep();
       clearSailUpgrade();
       if (theme === "sail") {
         resetAttackVisual();
@@ -2695,6 +2778,7 @@ export function Game({
     const st = live.current.stage;
     listenerRef.current?.stop();
     listenerRef.current = null;
+    clearSailStep();
     setSailDamagedFlash(false);
     if (theme === "sail") {
       setSailCheerTick((n) => n + 1);
@@ -2808,6 +2892,9 @@ export function Game({
       later(() => {
         if (live.current.round === r) succeed(r);
       }, fresh.length * SPOKEN_GAP_MS + 250);
+    } else {
+      setSailDamagedFlash(false);
+      triggerSailStep();
     }
   };
   const hearRef = useRef(hear);
@@ -2817,7 +2904,7 @@ export function Game({
     playTone("wrong");
     setCoachMsg(
       theme === "sail"
-        ? "Aw, so close! Bridge cracked—take your time and try again."
+        ? "Hmm? That doesn't fit yet—take your time and try again!"
         : "Not quite! Take a breath and pick again.",
     );
     if (typeof navigator !== "undefined") navigator.vibrate?.(35);
@@ -2841,6 +2928,7 @@ export function Game({
       setShakeTile(tileId);
       setWrong([target]);
       if (theme === "sail") {
+        clearSailStep();
         setSailDamagedFlash(true);
         later(() => setSailDamagedFlash(false), 900);
       }
@@ -2860,6 +2948,8 @@ export function Game({
     if (nextEmpty < 0) {
       succeed(round);
     } else {
+      setSailDamagedFlash(false);
+      triggerSailStep();
       setActive(nextEmpty);
     }
   };
@@ -2988,12 +3078,13 @@ export function Game({
     return () => {
       alive.current = false;
       clearMicResumeTimer();
+      clearSailStep();
       clearSailUpgrade();
       listenerRef.current?.stop();
       stopVoice();
       stopBgm();
     };
-  }, [clearMicResumeTimer, clearSailUpgrade]);
+  }, [clearMicResumeTimer, clearSailStep, clearSailUpgrade]);
 
   useEffect(() => {
     if (
@@ -3257,6 +3348,18 @@ export function Game({
           65%  { transform: translateX(-50%) translateY(2px) scale(1.06); opacity: 1; }
           100% { transform: translateX(-50%) translateY(0px) scale(1); opacity: 1; }
         }
+        @keyframes sail-rabbit-nod-a {
+          0%   { transform: translateY(0px) scale(1); }
+          35%  { transform: translateY(-4px) scale(1.04); }
+          70%  { transform: translateY(1px) scale(0.99); }
+          100% { transform: translateY(0px) scale(1); }
+        }
+        @keyframes sail-rabbit-nod-b {
+          0%   { transform: translateY(0px) scale(1); }
+          35%  { transform: translateY(-4px) scale(1.04); }
+          70%  { transform: translateY(1px) scale(0.99); }
+          100% { transform: translateY(0px) scale(1); }
+        }
         @keyframes sail-rabbit-bounce-a {
           0%   { transform: translateY(0px) scale(1, 1); }
           20%  { transform: translateY(-20px) scale(0.92, 1.09); }
@@ -3348,6 +3451,8 @@ export function Game({
         .sail-raft-bob { animation: sail-raft-bob 2.2s ease-in-out infinite; }
         .sail-panic-shake { animation: sail-panic-shake 0.35s ease-in-out infinite; }
         .sail-hop-in { animation: sail-hop-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+        .sail-rabbit-nod-a { animation: sail-rabbit-nod-a 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+        .sail-rabbit-nod-b { animation: sail-rabbit-nod-b 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
         .sail-rabbit-bounce-a { animation: sail-rabbit-bounce-a 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
         .sail-rabbit-bounce-b { animation: sail-rabbit-bounce-b 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
         .sail-plank-drop { animation: sail-plank-drop 0.36s cubic-bezier(0.22, 1, 0.36, 1); }
@@ -3365,6 +3470,7 @@ export function Game({
         @media (prefers-reduced-motion: reduce) {
           .animate-float-gentle, .animate-wave-slide, .sail-danger-pulse, .animate-danger-jiggle,
           .sail-raft-drift, .sail-raft-bob, .sail-panic-shake, .sail-hop-in,
+          .sail-rabbit-nod-a, .sail-rabbit-nod-b,
           .sail-rabbit-bounce-a, .sail-rabbit-bounce-b, .sail-plank-drop, .sail-rabbit-run,
           .sail-rabbit-hop, .sail-pop-cheer, .sail-upgrade-pop, .sail-upgrade-badge,
           .sail-sunburst-spin, .sail-dock-land, .sail-dock-ring,
@@ -3860,6 +3966,8 @@ export function Game({
                 sailIntroStep={sailIntroStep}
                 sailRunKey={sailRunKey}
                 sailDamagedFlash={sailDamagedFlash}
+                sailStepFlash={sailStepFlash}
+                sailStepTick={sailStepTick}
                 sailCheerTick={sailCheerTick}
                 sailArrived={sailArrived}
                 sailUpgrade={sailUpgrade}
